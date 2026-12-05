@@ -12,6 +12,17 @@ class AccessControlFoundationTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_default_seeding_installs_reference_data_without_provisioning_logins(): void
+    {
+        $this->seed();
+        $this->seed();
+
+        $this->assertDatabaseCount('users', 0);
+        $this->assertDatabaseCount('model_has_roles', 0);
+        $this->assertDatabaseCount('entities', 33);
+        $this->assertDatabaseHas('entities', ['code' => 'rfc-jordan', 'status' => 'active']);
+    }
+
     public function test_access_control_seed_creates_core_groups_entities_and_roles(): void
     {
         $this->seed(AccessControlSeeder::class);

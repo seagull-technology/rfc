@@ -2,12 +2,27 @@
 
 namespace Tests;
 
+use Database\Seeders\AccessControlSeeder;
+use Database\Seeders\DatabaseSeeder;
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
 use Illuminate\Http\UploadedFile;
 use Mcamara\LaravelLocalization\LaravelLocalization;
+use Tests\Fixtures\AccountFixtures;
 
 abstract class TestCase extends BaseTestCase
 {
+    public function seed($class = DatabaseSeeder::class)
+    {
+        parent::seed($class);
+
+        // Workflow tests opt in to the account fixtures. Default seeding stays account-free.
+        if ($class === AccessControlSeeder::class) {
+            (new AccountFixtures)->create();
+        }
+
+        return $this;
+    }
+
     protected function fakePdf(string $name, int $kilobytes = 1): UploadedFile
     {
         $minimum = "%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n";

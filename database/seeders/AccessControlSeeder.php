@@ -4,9 +4,7 @@ namespace Database\Seeders;
 
 use App\Models\Entity;
 use App\Models\Group;
-use App\Models\User;
 use Illuminate\Database\Seeder;
-use Illuminate\Support\Facades\Hash;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
 use Spatie\Permission\PermissionRegistrar;
@@ -32,8 +30,6 @@ class AccessControlSeeder extends Seeder
         $this->call(WorkAndReleaseLookupSeeder::class);
         $this->call(FormLookupOptionSeeder::class);
         $this->call(ApprovalRoutingSeeder::class);
-        $this->seedInitialSuperAdmin($roles);
-        $this->seedInitialRfcOwner($roles);
 
         $registrar->forgetCachedPermissions();
     }
@@ -133,100 +129,6 @@ class AccessControlSeeder extends Seeder
                     'metadata' => $definition['metadata'] ?? null,
                 ],
             );
-        }
-    }
-
-    /**
-     * @param  array<string, Role>  $roles
-     */
-    private function seedInitialSuperAdmin(array $roles): void
-    {
-        $adminEntity = Entity::query()->where('code', 'platform-administration')->firstOrFail();
-
-        $user = User::query()->firstOrNew([
-            'email' => env('INITIAL_SUPER_ADMIN_EMAIL', 'superadmin@rfc.local'),
-        ]);
-
-        $user->fill([
-            'name' => env('INITIAL_SUPER_ADMIN_NAME', 'Platform Super Admin'),
-            'username' => env('INITIAL_SUPER_ADMIN_USERNAME', 'superadmin'),
-            'national_id' => env('INITIAL_SUPER_ADMIN_NATIONAL_ID', '9999999999'),
-            'phone' => env('INITIAL_SUPER_ADMIN_PHONE', '0790000099'),
-            'status' => 'active',
-        ]);
-
-        if (! $user->exists) {
-            $user->password = Hash::make(env('INITIAL_SUPER_ADMIN_PASSWORD', 'Admin@12345'));
-        }
-
-        $user->save();
-
-        $user->entities()->syncWithoutDetaching([
-            $adminEntity->getKey() => [
-                'job_title' => 'Platform Super Admin',
-                'is_primary' => true,
-                'status' => 'active',
-                'joined_at' => now(),
-            ],
-        ]);
-
-        $registrar = app(PermissionRegistrar::class);
-        $registrar->setPermissionsTeamId($adminEntity->getKey());
-
-        try {
-            $user->assignRole($roles['super_admin']);
-        } finally {
-            $registrar->setPermissionsTeamId(null);
-        }
-    }
-
-    /**
-     * @param  array<string, Role>  $roles
-     */
-    private function seedInitialRfcOwner(array $roles): void
-    {
-        $rfcEntity = Entity::query()->where('code', 'rfc-jordan')->firstOrFail();
-
-        $user = User::query()->firstOrNew([
-            'email' => env('INITIAL_RFC_OWNER_EMAIL', 'ref@ref.test'),
-        ]);
-
-        $user->fill([
-            'name' => env('INITIAL_RFC_OWNER_NAME', 'RFC Owner Account'),
-            'username' => env('INITIAL_RFC_OWNER_USERNAME', 'rfc_owner'),
-            'national_id' => env('INITIAL_RFC_OWNER_NATIONAL_ID', '2000012345'),
-            'phone' => env('INITIAL_RFC_OWNER_PHONE', '0791231233'),
-            'status' => 'active',
-            'registration_type' => 'staff',
-        ]);
-
-        if (! $user->exists) {
-            $user->password = Hash::make(env('INITIAL_RFC_OWNER_PASSWORD', 'Admin@12345'));
-        }
-
-        $user->save();
-
-        $user->entities()->syncWithoutDetaching([
-            $rfcEntity->getKey() => [
-                'job_title' => 'RFC Project Owner',
-                'is_primary' => true,
-                'status' => 'active',
-                'joined_at' => now(),
-            ],
-        ]);
-
-        $registrar = app(PermissionRegistrar::class);
-        $registrar->setPermissionsTeamId($rfcEntity->getKey());
-
-        try {
-            $user->assignRole([
-                $roles['rfc_admin'],
-                $roles['rfc_intake_officer'],
-                $roles['rfc_reviewer'],
-                $roles['rfc_approver'],
-            ]);
-        } finally {
-            $registrar->setPermissionsTeamId(null);
         }
     }
 

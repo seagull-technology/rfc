@@ -78,7 +78,9 @@ preserves the current `.env`, uploads, and shared cache; it pauses writers befor
 the final storage copy and retains the previous release for rollback. A failed
 swap restores the previous code while preserving current storage. Database
 migrations are not automatically reversed. `-SeedAccessControl` is opt-in and is
-not needed for this security release.
+not needed for this security release. It installs reference data and resets default
+routing and role definitions. It never creates users. Preserve existing administrators
+on upgrades and provision the first administrator privately on a new installation.
 
 The default worker is `RFCQueueWorker`; its command must use the absolute
 `C:\inetpub\rfc\artisan queue:work` path without `--force`. Pass
@@ -189,7 +191,6 @@ Fill at minimum:
 
 - `APP_URL`
 - database credentials
-- `INITIAL_SUPER_ADMIN_PASSWORD`
 - `GSB_CLIENT_SECRET`
 - `GSB_PSD_BASIC_INFO_BEARER` when enabling the token-protected non-Jordanian lookup
 - API product switches and paths listed in `PRE-DEPLOY-CHECKLIST.txt`

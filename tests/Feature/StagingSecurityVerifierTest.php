@@ -168,6 +168,9 @@ class StagingSecurityVerifierTest extends TestCase
             $process->setTimeout(60)->run();
             $this->assertTrue($process->isSuccessful(), $process->getErrorOutput());
         }
+        $database = new \PDO('sqlite:'.$directory.'/database.sqlite');
+        $this->assertSame(0, (int) $database->query('SELECT COUNT(*) FROM users')->fetchColumn());
+        $database->exec("INSERT INTO users (name, username, email, password) VALUES ('Existing', 'existing', 'existing@example.invalid', '!')");
         $process = new Process([PHP_BINARY, base_path('scripts/verify-staging-security.php'), '--staging-test', '--app-path='.base_path(), '--expected-app-url=https://staging.example.invalid', '--samples=1', '--keep-fixtures'], base_path(), $environment);
         $process->setTimeout(120)->run();
         preg_match('/Run (sv-[a-f0-9]{16}):/', $process->getOutput(), $match);
@@ -195,7 +198,7 @@ class StagingSecurityVerifierTest extends TestCase
         $database = new \PDO('sqlite:'.$directory.'/database.sqlite');
         $this->assertSame(0, (int) $database->query("SELECT COUNT(*) FROM users WHERE username LIKE 'sv-%'")->fetchColumn());
         $this->assertSame(0, (int) $database->query("SELECT COUNT(*) FROM entities WHERE code LIKE 'sv-%'")->fetchColumn());
-        $this->assertGreaterThan(0, (int) $database->query('SELECT COUNT(*) FROM users')->fetchColumn());
+        $this->assertSame(['existing'], $database->query('SELECT username FROM users')->fetchAll(\PDO::FETCH_COLUMN));
     }
 
     public function test_cleanup_preserves_an_unexpected_link_to_an_archived_user(): void
