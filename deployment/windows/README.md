@@ -79,7 +79,8 @@ the final storage copy and retains the previous release for rollback. A failed
 swap restores the previous code while preserving current storage. Database
 migrations are not automatically reversed. `-SeedAccessControl` is opt-in and is
 not needed for this security release. It installs reference data and resets default
-routing and role definitions. It never creates users. Preserve existing administrators
+role definitions. It never creates users or assigns approval or location-support routes.
+Configure those assignments in the control panel. Preserve existing administrators
 on upgrades and provision the first administrator privately on a new installation.
 
 The default worker is `RFCQueueWorker`; its command must use the absolute

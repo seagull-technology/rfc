@@ -29,7 +29,6 @@ class AccessControlSeeder extends Seeder
         $this->call(FilmingLocationLookupSeeder::class);
         $this->call(WorkAndReleaseLookupSeeder::class);
         $this->call(FormLookupOptionSeeder::class);
-        $this->call(ApprovalRoutingSeeder::class);
 
         $registrar->forgetCachedPermissions();
     }
@@ -118,7 +117,7 @@ class AccessControlSeeder extends Seeder
     private function seedEntities(array $groups): void
     {
         foreach ($this->entityDefinitions() as $definition) {
-            Entity::query()->updateOrCreate(
+            Entity::query()->firstOrCreate(
                 ['code' => $definition['code']],
                 [
                     'group_id' => $groups[$definition['group_code']]->getKey(),

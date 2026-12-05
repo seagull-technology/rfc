@@ -660,6 +660,9 @@ class ApprovalRoutingTest extends TestCase
     {
         $this->refreshApplicationWithLocale('en');
 
+        $this->seed(AccessControlSeeder::class);
+        $this->assertNotEmpty(ApplicationWorkflowRegistry::approvalAuthorityMap());
+
         foreach (ApplicationWorkflowRegistry::approvalAuthorityMap() as $approvalCode => $entries) {
             $this->assertIsArray($entries, "Approval {$approvalCode} must be a list of structured entries.");
 

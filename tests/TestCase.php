@@ -8,6 +8,7 @@ use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
 use Illuminate\Http\UploadedFile;
 use Mcamara\LaravelLocalization\LaravelLocalization;
 use Tests\Fixtures\AccountFixtures;
+use Tests\Fixtures\RoutingFixtures;
 
 abstract class TestCase extends BaseTestCase
 {
@@ -15,9 +16,10 @@ abstract class TestCase extends BaseTestCase
     {
         parent::seed($class);
 
-        // Workflow tests opt in to the account fixtures. Default seeding stays account-free.
+        // Workflow tests opt in to sample accounts and routing.
         if ($class === AccessControlSeeder::class) {
             (new AccountFixtures)->create();
+            (new RoutingFixtures)->create();
         }
 
         return $this;
