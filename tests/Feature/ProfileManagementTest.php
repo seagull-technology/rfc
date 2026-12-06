@@ -18,6 +18,19 @@ class ProfileManagementTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_missing_organization_logos_use_a_neutral_placeholder(): void
+    {
+        Storage::fake('local');
+        $entity = new Entity;
+        $placeholder = 'images/organization-placeholder.svg';
+        $this->assertFileExists(public_path($placeholder));
+        $this->assertSame(asset($placeholder), EntityLogo::url($entity));
+
+        $entity->metadata = ['logo_path' => 'missing.png'];
+        $this->assertSame(asset($placeholder), EntityLogo::url($entity));
+        $this->assertSame(asset('images/logo.svg'), EntityLogo::url($entity, 'images/logo.svg'));
+    }
+
     public function test_primary_owner_can_update_account_contact_details_and_logo(): void
     {
         $this->refreshApplicationWithLocale('en');

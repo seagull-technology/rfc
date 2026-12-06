@@ -7,7 +7,7 @@ use Illuminate\Support\Facades\Storage;
 
 class EntityLogo
 {
-    public static function url(?Entity $entity, string $fallback = 'images/OIP.jpeg'): string
+    public static function url(?Entity $entity, string $fallback = 'images/organization-placeholder.svg'): string
     {
         $path = data_get($entity?->metadata, 'logo_path');
 

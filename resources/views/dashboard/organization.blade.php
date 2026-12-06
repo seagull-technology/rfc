@@ -54,7 +54,7 @@
             'card_color' => 'success-subtle',
         ],
     ];
-    $entityLogoUrl = \App\Support\EntityLogo::url($entity, 'images/OIP.jpeg');
+    $entityLogoUrl = \App\Support\EntityLogo::url($entity);
     $canCreateApplications = $user->can('applications.create');
     $canViewCompanyUsers = $user->canViewCompanyEmployees($entity);
 @endphp

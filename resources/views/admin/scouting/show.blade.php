@@ -1,7 +1,7 @@
 @php
     $title = $requestRecord->project_name;
     $breadcrumb = __('app.admin.navigation.scouting_requests');
-    $requestEntityLogoUrl = \App\Support\EntityLogo::url($requestRecord->entity, 'images/OIP.jpeg');
+    $requestEntityLogoUrl = \App\Support\EntityLogo::url($requestRecord->entity);
     $metadata = $requestRecord->metadata ?? [];
     $producer = data_get($metadata, 'producer', []);
     $production = data_get($metadata, 'production', []);

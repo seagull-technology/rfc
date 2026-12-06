@@ -1,6 +1,6 @@
 @php
     $title = $application->project_name;
-    $applicationEntityLogoUrl = \App\Support\EntityLogo::url($application->entity, 'images/OIP.jpeg');
+    $applicationEntityLogoUrl = \App\Support\EntityLogo::url($application->entity);
     $metadata = $application->metadata ?? [];
     $producer = data_get($metadata, 'producer', []);
     $director = data_get($metadata, 'director', []);

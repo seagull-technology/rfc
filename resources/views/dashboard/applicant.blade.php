@@ -54,7 +54,7 @@
             'card_color' => 'success-subtle',
         ],
     ];
-    $entityLogoUrl = \App\Support\EntityLogo::url($entity, 'images/OIP.jpeg');
+    $entityLogoUrl = \App\Support\EntityLogo::url($entity);
 @endphp
 
 @extends('layouts.portal-dashboard', ['title' => __('app.dashboard.applicant_title')])

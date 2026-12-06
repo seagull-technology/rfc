@@ -1,6 +1,6 @@
 @php
     $title = $requestRecord->project_name;
-    $requestEntityLogoUrl = \App\Support\EntityLogo::url($entity, 'images/OIP.jpeg');
+    $requestEntityLogoUrl = \App\Support\EntityLogo::url($entity);
     $metadata = $requestRecord->metadata ?? [];
     $producer = data_get($metadata, 'producer', []);
     $production = data_get($metadata, 'production', []);

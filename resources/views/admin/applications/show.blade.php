@@ -1,7 +1,7 @@
 @php
     $title = $application->project_name;
     $breadcrumb = __('app.admin.navigation.applications');
-    $applicationEntityLogoUrl = \App\Support\EntityLogo::url($application->entity, 'images/OIP.jpeg');
+    $applicationEntityLogoUrl = \App\Support\EntityLogo::url($application->entity);
     $statusClass = static fn (?string $status): string => match ($status) {
         'draft' => 'secondary',
         'submitted', 'pending_review', 'pending' => 'warning',

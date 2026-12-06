@@ -5,7 +5,7 @@
     $currentPortalUserRegistrationType = $currentPortalUser?->registration_type;
     $currentPortalRegistrationType = $currentPortalEntity?->registration_type ?? $currentPortalUserRegistrationType;
     $portalAvailableEntities = $currentPortalUser?->availableEntities() ?? collect();
-    $portalAvatar = \App\Support\EntityLogo::url($currentPortalEntity, 'images/OIP.jpeg');
+    $portalAvatar = \App\Support\EntityLogo::url($currentPortalEntity);
     $currentPortalCanViewCompanyUsers = $currentPortalUser?->canViewCompanyEmployees($currentPortalEntity) ?? false;
     $portalUnreadNotifications = $currentPortalUser?->unreadNotifications ?? collect();
     $portalInboxNotificationCount = $portalUnreadNotifications

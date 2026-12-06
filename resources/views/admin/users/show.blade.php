@@ -11,7 +11,7 @@
     $primaryEntityDocumentName = data_get($primaryEntity?->metadata, 'registration_document_name');
     $primaryEntityDocumentMime = data_get($primaryEntity?->metadata, 'registration_document_mime');
     $primaryEntityStudentGender = data_get($primaryEntity?->metadata, 'gender');
-    $primaryEntityLogoUrl = \App\Support\EntityLogo::url($primaryEntity, 'images/OIP.jpeg');
+    $primaryEntityLogoUrl = \App\Support\EntityLogo::url($primaryEntity);
     $reviewData = (array) data_get($primaryEntity?->metadata, 'review', []);
     $profileStats = $userAnalytics['stats'];
     $chartData = $userAnalytics['charts'];
