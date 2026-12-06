@@ -3503,6 +3503,7 @@ return [
         'platform_admin' => 'مدير المنصة',
         'moderator' => 'مشرف متابعة',
         'reporter' => 'معد تقارير',
+        'rfc_it_support' => 'الدعم التقني للهيئة',
         'rfc_admin' => 'مدير الهيئة',
         'rfc_intake_officer' => 'موظف الاستلام في الهيئة',
         'rfc_reviewer' => 'مراجع الهيئة',
@@ -3519,6 +3520,7 @@ return [
     'permissions' => [
         'access.admin-panel' => 'الوصول إلى لوحة الإدارة',
         'users.view' => 'عرض المستخدمين',
+        'rfc.users.manage' => 'إدارة موظفي الهيئة',
         'users.manage' => 'إدارة المستخدمين',
         'groups.view' => 'عرض المجموعات',
         'groups.manage' => 'إدارة المجموعات',

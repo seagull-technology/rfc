@@ -3494,6 +3494,7 @@ return [
         'platform_admin' => 'Platform Admin',
         'moderator' => 'Moderator',
         'reporter' => 'Reporter',
+        'rfc_it_support' => 'RFC IT Support',
         'rfc_admin' => 'RFC Admin',
         'rfc_intake_officer' => 'RFC Intake Officer',
         'rfc_reviewer' => 'RFC Reviewer',
@@ -3510,6 +3511,7 @@ return [
     'permissions' => [
         'access.admin-panel' => 'Access admin panel',
         'users.view' => 'View users',
+        'rfc.users.manage' => 'Manage RFC staff',
         'users.manage' => 'Manage users',
         'groups.view' => 'View groups',
         'groups.manage' => 'Manage groups',

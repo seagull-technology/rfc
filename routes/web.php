@@ -44,6 +44,9 @@ use App\Http\Controllers\PermitVerificationController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\RegistrationCompletionController;
 use App\Http\Controllers\ScoutingRequestController;
+use App\Http\Controllers\RfcStaffController;
+use App\Http\Controllers\StaffProfileController;
+use App\Http\Middleware\RestrictRfcSupport;
 use Illuminate\Support\Facades\Route;
 use Mcamara\LaravelLocalization\Facades\LaravelLocalization;
 
@@ -116,7 +119,17 @@ Route::group([
         ->middleware('signed')
         ->name('permits.verify.signed');
 
-    Route::middleware(['auth', 'throttle:authenticated-write'])->group(function (): void {
+    Route::middleware(['auth', 'throttle:authenticated-write', RestrictRfcSupport::class])->group(function (): void {
+        Route::get('/staff/profile', [StaffProfileController::class, 'show'])->name('staff.profile.show');
+        Route::post('/staff/profile', [StaffProfileController::class, 'update'])->name('staff.profile.update');
+        Route::get('/staff/profile/image', [StaffProfileController::class, 'image'])->name('staff.profile.image');
+        Route::post('/staff/profile/password', [StaffProfileController::class, 'password'])
+            ->middleware('throttle:5,1,staff-password:')->name('staff.profile.password');
+        Route::get('/rfc/staff', [RfcStaffController::class, 'index'])->name('rfc.staff.index');
+        Route::get('/rfc/staff/create', [RfcStaffController::class, 'form'])->name('rfc.staff.create');
+        Route::post('/rfc/staff', [RfcStaffController::class, 'save'])->name('rfc.staff.store');
+        Route::get('/rfc/staff/{member}', [RfcStaffController::class, 'form'])->whereNumber('member')->name('rfc.staff.edit');
+        Route::post('/rfc/staff/{member}', [RfcStaffController::class, 'save'])->whereNumber('member')->name('rfc.staff.update');
         Route::get('/dashboard', DashboardController::class)->name('dashboard');
         Route::post('/context/entity', CurrentEntityController::class)->name('context.entity.update');
         Route::get('/registration/complete', [RegistrationCompletionController::class, 'edit'])->name('registration.completion.edit');

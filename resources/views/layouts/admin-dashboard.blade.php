@@ -1,5 +1,7 @@
 @php
     $currentAdmin = auth()->user();
+    $isSupport = request()->attributes->get('rfc_support', false);
+    $adminHome = route($isSupport ? 'rfc.staff.index' : 'admin.dashboard');
     $layoutUnreadNotifications = $currentAdmin?->unreadNotifications ?? collect();
     $layoutNotificationCount = $layoutUnreadNotifications->count();
     $layoutNotificationItems = $notificationItems ?? ($currentAdmin?->notifications()->latest()->take(5)->get() ?? collect());
@@ -9,9 +11,16 @@
     $layoutProfileEmail = $profileEmail ?? $currentAdmin?->email ?? '';
     $layoutProfileLogo = \App\Support\EntityLogo::url($currentAdminEntity, 'images/logo.svg');
     $layoutSidebarCounters = $layoutSidebarCounters ?? ['applications' => 0, 'scouting_requests' => 0, 'contact_center' => 0];
+    $hasStaffProfile = in_array($currentAdminEntity?->group?->code, ['admins', 'rfc'], true);
+    if ($hasStaffProfile && Storage::disk('local')->exists($currentAdmin->staffPhotoPath())) {
+        $layoutProfileLogo = route('staff.profile.image');
+    }
     $adminProfileLinks = collect([
-        ['label' => __('app.portal.profile_links.rfc'), 'url' => route('admin.dashboard')],
+        ['label' => __('app.portal.profile_links.rfc'), 'url' => $adminHome],
     ]);
+    if ($hasStaffProfile) {
+        $adminProfileLinks->prepend(['label' => __('staff.profile'), 'url' => route('staff.profile.show')]);
+    }
 @endphp
 
 <!doctype html>
@@ -118,7 +127,7 @@
 
     <aside class="sidebar sidebar-base sidebar-default navs-rounded-all sidebar-color" data-toggle="main-sidebar" data-sidebar="responsive">
         <div class="sidebar-header d-flex align-items-center justify-content-center">
-            <a href="{{ route('admin.dashboard') }}" class="navbar-brand">
+            <a href="{{ $adminHome }}" class="navbar-brand">
                 <img class="logo-normal" src="{{ asset('images/logo.svg') }}" alt="#">
                 <img class="logo-normal logo-white" src="{{ asset('images/logo.svg') }}" alt="#">
                 <img class="logo-full" src="{{ asset('images/logo.svg') }}" alt="#">
@@ -142,9 +151,9 @@
             <div class="sidebar-list">
                 <ul class="navbar-nav iq-main-menu" id="sidebar-menu">
                     <li class="nav-item">
-                        <a class="nav-link {{ request()->routeIs('admin.dashboard') ? 'active' : '' }}" href="{{ route('admin.dashboard') }}">
+                        <a class="nav-link {{ request()->routeIs('admin.dashboard') ? 'active' : '' }}" href="{{ $adminHome }}">
                             <i class="icon"><i class="ph ph-squares-four fs-4"></i></i>
-                            <span class="item-name">{{ __('app.admin.navigation.dashboard') }}</span>
+                            <span class="item-name">{{ $isSupport ? __('staff.members') : __('app.admin.navigation.dashboard') }}</span>
                         </a>
                     </li>
                     @can('applications.view.all')
@@ -286,7 +295,7 @@
         <div class="position-relative ">
             <nav class="nav navbar navbar-expand-xl header-hover-menu navbar-light iq-navbar">
                 <div class="container-fluid navbar-inner">
-                    <a href="{{ route('admin.dashboard') }}" class="navbar-brand">
+                    <a href="{{ $adminHome }}" class="navbar-brand">
                         <img class="logo-normal" src="{{ asset('images/logo.svg') }}" alt="#">
                         <img class="logo-normal logo-white" src="{{ asset('images/logo.svg') }}" alt="#">
                         <img class="logo-full" src="{{ asset('images/logo.svg') }}" alt="#">
@@ -316,7 +325,7 @@
                     <div class="collapse navbar-collapse" id="navbarSupportedContent">
                         <ul class="mb-2 navbar-nav ms-auto align-items-center navbar-list mb-lg-0 ">
                             <li class="nav-item">
-                                <a href="{{ route('admin.dashboard') }}"
+                                <a href="{{ $adminHome }}"
                                    class="nav-link d-flex align-items-center gap-2 {{ request()->routeIs('admin.dashboard') ? 'active' : '' }}"
                                    data-admin-home-link>
                                     <i class="ph ph-house fs-4 align-middle" aria-hidden="true"></i>
@@ -328,6 +337,7 @@
                                     {{ app()->getLocale() === 'ar' ? __('app.meta.english') : __('app.meta.arabic') }}
                                 </a>
                             </li>
+                            @unless ($isSupport)
                             <li class="nav-item dropdown">
                                 <a href="#" class="nav-link position-relative" id="notification-drop" data-bs-toggle="dropdown" data-notification-trigger>
                                     <i class="ph-fill ph-bell fs-4 align-middle"></i>
@@ -378,6 +388,7 @@
                                 </ul>
                             </li>
 
+                            @endunless
                             <li class="nav-item iq-full-screen d-none d-xl-block border-end" id="fullscreen-item">
                                 <a href="#" class="nav-link pe-3" id="btnFullscreen" data-bs-toggle="dropdown">
                                     <span class="btn-inner">
@@ -397,7 +408,7 @@
                                                 <img class="avatar-img rounded-circle shadow avatar-70 rounded" src="{{ $layoutProfileLogo }}" alt="avatar">
                                             </div>
                                             <div class="text-start">
-                                                <a class="h6" href="{{ route('admin.dashboard') }}">{{ $layoutProfileEntityName }}</a>
+                                                <a class="h6" href="{{ $adminHome }}">{{ $layoutProfileEntityName }}</a>
                                                 <p class="small m-0">{{ $layoutProfileEmail }}</p>
                                             </div>
                                         </div>
@@ -456,7 +467,7 @@
         <footer class="footer">
             <div class="footer-body">
                 <ul class="left-panel list-inline mb-0 p-0">
-                    <li class="list-inline-item"><a href="{{ route('admin.dashboard') }}">{{ __('app.meta.app_name') }}</a></li>
+                    <li class="list-inline-item"><a href="{{ $adminHome }}">{{ __('app.meta.app_name') }}</a></li>
                 </ul>
                 <div class="right-panel">
                     <span class="text-gray">

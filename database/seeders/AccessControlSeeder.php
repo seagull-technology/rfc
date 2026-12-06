@@ -179,6 +179,7 @@ class AccessControlSeeder extends Seeder
             'access.admin-panel',
             'users.view',
             'users.manage',
+            'rfc.users.manage',
             'groups.view',
             'groups.manage',
             'entities.view',
@@ -271,6 +272,7 @@ class AccessControlSeeder extends Seeder
                 'reports.view.all',
                 'reports.export',
             ],
+            'rfc_it_support' => ['rfc.users.manage'],
             'rfc_admin' => [
                 'access.admin-panel',
                 'applications.view.all',
@@ -405,6 +407,7 @@ class AccessControlSeeder extends Seeder
                 'reporter',
             ],
             'rfc' => [
+                'rfc_it_support',
                 'rfc_admin',
                 'rfc_intake_officer',
                 'rfc_reviewer',

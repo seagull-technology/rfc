@@ -1,0 +1,25 @@
+<?php
+
+return [
+    'members' => 'RFC staff',
+    'scope' => 'Manage intake officers and reviewers who belong only to RFC. Administrators, approvers and shared accounts are excluded.',
+    'setup' => 'The employee sets their password using Forgot password on the sign-in page and a code sent to their registered mobile number.',
+    'locked' => 'For changes to sign-in and recovery details, contact a platform administrator.',
+    'role' => 'Role',
+    'status' => 'Status',
+    'active' => 'Active',
+    'inactive' => 'Inactive',
+    'edit' => 'Edit',
+    'save' => 'Save changes',
+    'saved' => 'Changes saved.',
+    'empty' => 'No eligible RFC staff accounts yet.',
+    'profile' => 'My profile',
+    'photo' => 'Profile photo',
+    'photo_hint' => 'JPG or PNG, up to 2 MB and 2048 × 2048 pixels. The image is cropped to a square.',
+    'remove' => 'Remove current photo',
+    'password' => 'Change password',
+    'current_password' => 'Current password',
+    'new_password' => 'New password',
+    'password_hint' => 'Use at least 8 characters including uppercase and lowercase letters, a number and a symbol. Other sessions will be signed out.',
+    'exclusive' => 'RFC IT Support requires a separate RFC account with no other roles or memberships.',
+];

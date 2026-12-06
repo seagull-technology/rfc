@@ -39,6 +39,10 @@ class ProfileController extends Controller
 
         abort_unless($user && $entity, 404);
 
+        if (in_array($entity->group?->code, ['admins', 'rfc'], true)) {
+            return app(StaffProfileController::class)->show($request);
+        }
+
         $applications = FilmApplication::query()
             ->with(['authorityApprovals', 'submittedBy'])
             ->where('entity_id', $entity->getKey())
@@ -437,7 +441,7 @@ class ProfileController extends Controller
 
     private function canManageEntityProfile(User $user, Entity $entity): bool
     {
-        if ($this->isInternationalProducerUser($user)) {
+        if ($this->isInternationalProducerUser($user) || in_array($entity->group?->code, ['admins', 'rfc'], true)) {
             return false;
         }
 

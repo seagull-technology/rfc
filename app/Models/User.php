@@ -128,6 +128,11 @@ class User extends Authenticatable
             ->get();
     }
 
+    public function staffPhotoPath(): string
+    {
+        return 'staff-photos/'.$this->getKey().'.jpg';
+    }
+
     public function displayName(): string
     {
         return $this->name ?: $this->email;
