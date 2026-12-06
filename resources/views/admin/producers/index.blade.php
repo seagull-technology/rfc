@@ -310,6 +310,14 @@
                                         @if ($entity->isRegistrationReviewable())
                                             <form method="POST" action="{{ route('admin.entities.review', $entity->getKey()) }}">
                                                 @csrf
+                                                @if (data_get($entity->metadata, 'company_name_source') === 'applicant')
+                                                    <div class="col-12">
+                                                        <label class="alert alert-warning d-block">
+                                                            <input type="checkbox" name="company_name_checked" value="1">
+                                                            {{ __('app.auth.company_name_check') }}
+                                                        </label>
+                                                    </div>
+                                                @endif
                                                 <div class="mb-3">
                                                     <label class="form-label" for="producer-note-{{ $entity->getKey() }}">{{ __('app.admin.entities.review_note') }}</label>
                                                     <textarea id="producer-note-{{ $entity->getKey() }}" name="note" class="form-control producer-review-note">{{ data_get($entity->metadata, 'review.note') }}</textarea>

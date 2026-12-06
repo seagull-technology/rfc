@@ -193,6 +193,8 @@ return [
         'checking_registration_number' => 'Checking...',
         'registration_number_required' => 'Enter the establishment national number first.',
         'company_lookup_success' => 'Establishment national number verified and company details filled.',
+        'company_name_manual' => 'The registration number and date match. The registry did not supply a name. Enter the establishment name exactly as printed on the registration certificate and upload it for review.',
+        'company_name_check' => 'I confirm that the name entered by the applicant matches the uploaded registration certificate.',
         'company_lookup_required' => 'Please verify the establishment national number first.',
         'company_lookup_failed' => 'We could not verify this establishment national number right now.',
         'organization_national_id_digits' => 'Establishment national number must contain digits only and be no longer than 10 digits.',

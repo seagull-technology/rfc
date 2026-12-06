@@ -10,7 +10,12 @@
 @php
     $studentLookupCompleted = old('registration_type') === 'student' && old('student_lookup_verified') === '1';
     $companyLookupRequiresDate = app(\App\Services\CompanyRegistrationLookupService::class)->requiresRegistrationDate();
-    $companyLookupCompleted = old('registration_type') === 'company' && old('company_lookup_verified') === '1';
+    $companyState = session(\App\Services\CompanyRegistrationLookupService::SESSION_KEY);
+    $companyLookupCompleted = old('registration_type') === 'company' && old('company_lookup_verified') === '1'
+        && is_string(old('registration_number'))
+        && app(\App\Services\CompanyRegistrationLookupService::class)->lookupStateMatches(
+            $companyState, old('registration_number'), is_string(old('company_lookup_registration_date')) ? old('company_lookup_registration_date') : null
+        );
     $studentBirthDateValue = old('registration_type') === 'student' ? (string) old('birth_date', '') : '';
 
     if (preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $studentBirthDateValue, $studentBirthDateParts)) {
@@ -313,9 +318,8 @@
                                                                 <div class="row">
                                                                     <div class="col-md-6">
                                                                         <div class="mb-3">
-                                                                            <label class="form-label">{{ __('app.auth.entity_name_labels.company') }}</label>
-                                                                            <input type="hidden" name="entity_name" value="{{ old('registration_type') === 'company' ? old('entity_name') : '' }}" data-company-lookup-hidden="entity_name">
-                                                                            <input type="text" class="form-control @error('entity_name') is-invalid @enderror" placeholder="{{ __('app.auth.entity_name_placeholders.company') }}" value="{{ old('registration_type') === 'company' ? old('entity_name') : '' }}" data-company-lookup-field="entity_name" disabled>
+                                                                            <label for="company-entity-name" class="form-label">{{ __('app.auth.entity_name_labels.company') }}</label>
+                                                                            <input type="text" class="form-control @error('entity_name') is-invalid @enderror" placeholder="{{ __('app.auth.entity_name_placeholders.company') }}" value="{{ $companyLookupCompleted ? (data_get($companyState, 'data.entity_name') ?? old('entity_name')) : '' }}" id="company-entity-name" name="entity_name" maxlength="255" data-company-lookup-field="entity_name" disabled>
                                                                             @error('entity_name')
                                                                                 <div class="invalid-feedback d-block">{{ $message }}</div>
                                                                             @enderror
@@ -1070,6 +1074,13 @@
                     });
                 };
 
+                const nameField = form.querySelector('[data-company-lookup-field="entity_name"]');
+                const setManualName = function (manual) {
+                    nameField.disabled = !manual;
+                    nameField.required = manual;
+                    profileSection.querySelector('.registration-verified-notice').classList.toggle('d-none', manual);
+                };
+
                 const fillLookupFields = function (data) {
                     Object.entries(data || {}).forEach(function ([key, value]) {
                         const safeValue = value || '';
@@ -1111,6 +1122,7 @@
                         governorate: '',
                     });
 
+                    setManualName(false);
                     setAccountRequired(false);
 
                     if (submitButton) {
@@ -1120,6 +1132,10 @@
 
                 if (verifiedInput?.value === '1') {
                     setAccountRequired(true);
+                    if (@json((bool) data_get($companyState, 'meta.name_requires_review'))) {
+                        setManualName(true);
+                        setMessage(@json(__('app.auth.company_name_manual')), 'success');
+                    }
                 } else {
                     resetLookup();
                 }
@@ -1197,6 +1213,7 @@
                         }
 
                         fillLookupFields(payload.data || {});
+                        setManualName(payload.meta?.name_requires_review === true);
 
                         if (payload.data?.registration_number && registrationNumber) {
                             registrationNumber.value = payload.data.registration_number;

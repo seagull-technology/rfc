@@ -75,6 +75,19 @@ class RegistrationDeliveryTest extends TestCase
         $this->assertDatabaseCount('jobs', 0);
     }
 
+    public function test_approval_of_applicant_supplied_name_requires_certificate_confirmation(): void
+    {
+        [$admin, $entity] = $this->createRegistration();
+        $entity->update(['metadata' => ['company_name_source' => 'applicant']]);
+        $url = route('admin.entities.review', $entity);
+        $this->actingAs($admin)->postJson($url, ['decision' => 'approve'])
+            ->assertUnprocessable()->assertJsonValidationErrors('company_name_checked');
+        $this->assertSame('pending_review', $entity->fresh()->status);
+        $this->post($url, ['decision' => 'approve', 'company_name_checked' => '1'])->assertRedirect();
+        $this->assertSame('active', $entity->fresh()->status);
+        $this->assertTrue(data_get($entity->fresh()->metadata, 'review.company_name_checked'));
+    }
+
     public function test_second_delivery_enqueue_failure_rolls_back_decision_inbox_and_first_job(): void
     {
         [$admin, $entity, $owner] = $this->createRegistration();

@@ -12,7 +12,7 @@ class CompanyRegistryRecordNormalizer
      * @param  array<string, mixed>  $response
      * @return array<string, mixed>|null
      */
-    public function normalize(array $response, string $nationalNumber): ?array
+    public function normalize(array $response, string $nationalNumber, bool $allowMissingName = false): ?array
     {
         $values = $this->flatten($response);
 
@@ -23,7 +23,7 @@ class CompanyRegistryRecordNormalizer
             'companame', 'name_ar', 'name',
         ]);
 
-        if (! filled($entityName)) {
+        if (! filled($entityName) && ! $allowMissingName) {
             return null;
         }
 

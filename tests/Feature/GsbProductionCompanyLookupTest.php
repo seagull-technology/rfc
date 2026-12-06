@@ -188,6 +188,27 @@ class GsbProductionCompanyLookupTest extends TestCase
         $this->assertSame('NOT_FOUND', app(MitEstablishmentService::class)->lookup('100000001', '2024-06-02')['error']);
     }
 
+    public function test_only_a_matching_active_mit_record_can_proceed_without_a_name(): void
+    {
+        $this->configureStandardMit();
+        $record = [
+            'indV_NATIONAL_ID' => 100000001, 'reG_DATE_A' => '02/06/2024', 'reG_NO' => '123',
+            'statuS_CODE' => 1, 'comM_NAME' => '_', 'regcn' => ' ', 'ownername' => 'Private Owner',
+        ];
+        $sequence = Http::fakeSequence();
+        foreach ([['indV_NATIONAL_ID' => 100000002], ['reG_DATE_A' => '06/02/2024'], ['statuS_CODE' => 0], ['reG_NO' => '0']] as $override) {
+            $sequence->push(['code' => 200, 'data' => $override + $record]);
+            $this->assertFalse(app(MitEstablishmentService::class)->lookup('100000001', '2024-06-02')['ok']);
+        }
+
+        config(['services.gsb.services.ccd_company.enabled' => false]);
+        $sequence->push(['code' => 200, 'data' => $record]);
+        $this->postJson(route('register.company.lookup'), [
+            'registration_number' => '100000001', 'company_lookup_registration_date' => '2024-06-02',
+        ])->assertOk()->assertJsonPath('data.entity_name', null)->assertJsonPath('meta.name_requires_review', true)
+            ->assertDontSee('Private Owner')->assertSessionHas(CompanyRegistrationLookupService::SESSION_KEY.'.meta.name_requires_review', true);
+    }
+
     public function test_mit_cache_cannot_reuse_verification_with_a_different_date_or_endpoint(): void
     {
         $this->configureStandardMit();

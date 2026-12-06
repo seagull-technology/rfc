@@ -37,7 +37,9 @@ class CompanyLookupController extends Controller
 
         return response()->json([
             'ok' => true,
-            'message' => __('app.auth.company_lookup_success'),
+            'message' => data_get($result, 'meta.name_requires_review')
+                ? __('app.auth.company_name_manual')
+                : __('app.auth.company_lookup_success'),
             'data' => $result['data'],
             'meta' => $result['meta'],
         ]);

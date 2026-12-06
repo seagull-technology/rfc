@@ -433,6 +433,32 @@ class AuthFlowTest extends TestCase
         $this->assertGuest();
     }
 
+    public function test_verified_nameless_establishment_requires_a_real_name_and_remains_pending(): void
+    {
+        Storage::fake('local');
+        $this->seed(AccessControlSeeder::class);
+        $this->withSession(['company_registration_lookup' => [
+            'ok' => true, 'registration_number' => '100000001', 'lookup_registration_date' => '2024-06-02',
+            'data' => ['entity_name' => null, 'company_registration_date' => '2024-06-02', 'company_capital' => '500'],
+            'meta' => ['source' => 'gsb_mit_services', 'name_requires_review' => true],
+        ]]);
+        $fields = [
+            'registration_type' => 'company', 'registration_number' => '100000001',
+            'company_lookup_registration_date' => '2024-06-02', 'company_lookup_verified' => '1',
+            'email' => 'info@futurefilms.test', 'phone' => '0790000001', 'address' => 'Amman',
+            'description' => '', 'company_capital' => '999', 'registration_document' => $this->fakePdf('license.pdf', 250),
+            'password' => 'Password123!', 'password_confirmation' => 'Password123!',
+        ];
+        $this->post(route('register.store'), $fields + ['entity_name' => '_'])->assertSessionHasErrors('entity_name');
+        $this->post(route('register.store'), $fields + ['entity_name' => 'مؤسسة الإنتاج'])
+            ->assertRedirect(route('register.submitted'));
+        $entity = Entity::where('registration_no', '100000001')->firstOrFail();
+        $this->assertSame('pending_review', $entity->status);
+        $this->assertSame('مؤسسة الإنتاج', $entity->name_ar);
+        $this->assertSame('applicant', $entity->metadata['company_name_source']);
+        $this->assertSame('500', $entity->metadata['company_capital']);
+    }
+
     public function test_company_registration_creates_entity_account_and_stores_uploaded_document(): void
     {
         Storage::fake('local');

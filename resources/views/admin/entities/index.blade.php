@@ -213,11 +213,13 @@
                                             <td>
                                                 <div class="d-flex gap-2 flex-wrap">
                                                     <a class="btn btn-sm btn-outline-primary" href="{{ route('admin.entities.show', $reviewEntity->getKey()) }}">{{ __('app.admin.dashboard.table_action') }}</a>
-                                                    <form method="POST" action="{{ route('admin.entities.review', $reviewEntity->getKey()) }}">
-                                                        @csrf
-                                                        <input type="hidden" name="decision" value="approve">
-                                                        <button class="btn btn-sm btn-outline-success" type="submit">{{ __('app.admin.entities.quick_approve_action') }}</button>
-                                                    </form>
+                                                    @if (data_get($reviewEntity->metadata, 'company_name_source') !== 'applicant')
+                                                        <form method="POST" action="{{ route('admin.entities.review', $reviewEntity->getKey()) }}">
+                                                            @csrf
+                                                            <input type="hidden" name="decision" value="approve">
+                                                            <button class="btn btn-sm btn-outline-success" type="submit">{{ __('app.admin.entities.quick_approve_action') }}</button>
+                                                        </form>
+                                                    @endif
                                                     <form method="POST" action="{{ route('admin.entities.review', $reviewEntity->getKey()) }}">
                                                         @csrf
                                                         <input type="hidden" name="decision" value="needs_completion">

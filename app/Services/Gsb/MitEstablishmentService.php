@@ -76,7 +76,7 @@ class MitEstablishmentService
             ];
         }
 
-        $data = $this->normalizeRecord($response['json'], $nationalNumber);
+        $data = $this->normalizeRecord($response['json'], $nationalNumber, $registrationDate);
 
         if ($data === null) {
             return ['ok' => false, 'error' => 'NOT_FOUND', 'status' => $response['status'] ?? null];
@@ -87,18 +87,34 @@ class MitEstablishmentService
         return [
             'ok' => true,
             'data' => $data,
-            'meta' => ['source' => 'gsb_mit_services', 'status' => $response['status'] ?? null],
+            'meta' => [
+                'source' => 'gsb_mit_services',
+                'status' => $response['status'] ?? null,
+                'name_requires_review' => $data['entity_name'] === null,
+            ],
         ];
     }
 
     /** @param array<string, mixed> $response */
-    private function normalizeRecord(array $response, string $nationalNumber): ?array
+    private function normalizeRecord(array $response, string $nationalNumber, ?string $registrationDate): ?array
     {
+        $allowMissingName = false;
         if ($this->requiresRegistrationDate() && is_array($response['data'] ?? null)) {
             // GetIndividualInfo uses mixed-case fields such as comM_NAME and reG_DATE_A.
             $record = array_change_key_case($response['data'], CASE_LOWER);
 
             if (array_key_exists('comm_name', $record) || array_key_exists('regcn', $record)) {
+                // Never use the owner's identity. Only a confirmed active registration
+                // can proceed without a registry name, subject to certificate review.
+                $allowMissingName = in_array($response['code'] ?? null, [200, '200'], true)
+                    && in_array($record['status_code'] ?? null, [1, '1'], true)
+                    && is_scalar($record['indv_national_id'] ?? null)
+                    && (string) $record['indv_national_id'] === $nationalNumber
+                    && is_scalar($record['reg_no'] ?? null)
+                    && preg_match('/^0*[1-9][0-9]*$/D', (string) $record['reg_no'])
+                    && $registrationDate !== null
+                    && ($record['reg_date_a'] ?? null) === (new DateTimeImmutable($registrationDate))->format('d/m/Y');
+
                 $response = [
                     'company_name' => $record['comm_name'] ?? null,
                     'registry_name' => $record['regcn'] ?? null,
@@ -111,6 +127,6 @@ class MitEstablishmentService
             }
         }
 
-        return $this->normalizer->normalize($response, $nationalNumber);
+        return $this->normalizer->normalize($response, $nationalNumber, $allowMissingName);
     }
 }

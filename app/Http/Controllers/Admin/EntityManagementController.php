@@ -506,8 +506,14 @@ class EntityManagementController extends Controller
             }
 
             $metadata = $record->metadata ?? [];
+            $checkName = $validated['decision'] === 'approve' && ($metadata['company_name_source'] ?? null) === 'applicant';
+            if ($checkName && ! $request->boolean('company_name_checked')) {
+                throw ValidationException::withMessages(['company_name_checked' => __('app.auth.company_name_check')]);
+            }
+
             $reviewEntry = array_filter([
                 'decision' => $validated['decision'],
+                'company_name_checked' => $checkName ? true : null,
                 'note' => $validated['note'] ?? null,
                 'reviewed_at' => now()->toDateTimeString(),
                 'reviewed_by_user_id' => $request->user()?->getKey(),

@@ -238,6 +238,18 @@ class RegisterController extends Controller
             ]);
         }
 
+        if (data_get($lookupState, 'meta.source') === 'gsb_mit_services'
+            && data_get($lookupState, 'meta.name_requires_review') === true
+            && data_get($lookupState, 'data.entity_name') === null) {
+            $name = trim($data['entity_name'] ?? '');
+            if (! preg_match('/\p{L}/u', $name) || in_array(strtolower($name), ['null', 'n/a'], true)) {
+                throw ValidationException::withMessages(['entity_name' => __('app.auth.company_name_manual')]);
+            }
+
+            $lookupState['data']['entity_name'] = $name;
+            $data['company_name_source'] = 'applicant';
+        }
+
         return app(Timebox::class)->call(function () use ($request, $data, $roleAssignmentService, $lookupState): RedirectResponse {
             $data['phone'] = PhoneNumber::normalize($data['phone']);
             $passwordHash = Hash::make($data['password']);
@@ -288,6 +300,7 @@ class RegisterController extends Controller
                         'governorate' => $data['governorate'] ?? null,
                         'commercial_registration_number' => $data['commercial_registration_number'] ?? null,
                         'company_registry_source' => data_get($data, 'company_registry_source'),
+                        'company_name_source' => $data['company_name_source'] ?? null,
                         'registration_document_path' => $documentPath,
                         'registration_document_name' => $document->getClientOriginalName(),
                         'registration_document_mime' => $document->getClientMimeType(),
