@@ -114,9 +114,14 @@
             syncPlaceholder();
         };
 
+        let displayedEntity;
         const populateRoles = () => {
-            const previouslySelected = Array.from(roleSelect.selectedOptions).map((option) => option.value);
-            const preferredSelection = new Set([...selectedRoles, ...previouslySelected]);
+            if (displayedEntity === entitySelect.value) {
+                return;
+            }
+
+            displayedEntity = entitySelect.value;
+            const preferredSelection = new Set(selectedRoles);
             const selectedOption = entitySelect.options[entitySelect.selectedIndex];
             const roles = (selectedOption?.dataset.roles || '')
                 .split(',')
@@ -164,12 +169,14 @@
         const jquery = getJquery();
 
         if (jquery) {
+            // Select2 emits jQuery change events. This listener also handles native changes.
+            jquery(entitySelect).on('change.rfcRolePicker', populateRoles);
             jquery(roleSelect).on('select2:opening', stopDisabledOpen);
+        } else {
+            entitySelect.addEventListener('change', populateRoles);
         }
 
-        entitySelect.addEventListener('change', populateRoles);
         populateRoles();
-        window.addEventListener('load', populateRoles, { once: true });
-        window.setTimeout(populateRoles, 100);
-        });
+        window.addEventListener('pageshow', populateRoles);
+    });
 </script>
