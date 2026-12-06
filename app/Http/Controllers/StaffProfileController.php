@@ -46,12 +46,21 @@ class StaffProfileController extends Controller
         $user = $this->member($request);
         $data = $request->validate([
             'name' => ['required', 'string', 'max:255'],
-            'photo' => ['nullable', 'file', 'max:2048', 'mimes:jpg,jpeg,png', 'dimensions:max_width=2048,max_height=2048'],
+            'photo' => ['bail', 'nullable', 'file', 'max:2048', 'mimes:jpg,jpeg,png'],
             'remove_photo' => ['nullable', 'boolean'],
         ]);
         $disk = Storage::disk('local');
         if ($request->hasFile('photo')) {
-            $source = @imagecreatefromstring($request->file('photo')->get());
+            // IIS can supply a readable upload whose getRealPath() is false.
+            // Check the same bounded bytes we decode, before allocating image pixels.
+            $bytes = $request->file('photo')->get();
+            $size = $bytes ? @getimagesizefromstring($bytes) : false;
+            if (! $size || ! in_array($size[2], [IMAGETYPE_JPEG, IMAGETYPE_PNG], true)
+                || min($size[0], $size[1]) < 1 || max($size[0], $size[1]) > 2048) {
+                throw ValidationException::withMessages(['photo' => __('staff.photo_hint')]);
+            }
+
+            $source = @imagecreatefromstring($bytes);
             if (! $source) {
                 throw ValidationException::withMessages(['photo' => __('staff.photo_hint')]);
             }
@@ -91,6 +100,6 @@ class StaffProfileController extends Controller
         $member->refresh();
         $request->session()->regenerate(true);
 
-        return redirect()->route('staff.profile.show')->with('status',__('app.admin.users.password_updated'));
+        return redirect()->route('staff.profile.show')->with('status', __('app.admin.users.password_updated'));
     }
 }

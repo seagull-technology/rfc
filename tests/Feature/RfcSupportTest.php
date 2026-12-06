@@ -79,6 +79,41 @@ class RfcSupportTest extends TestCase
         $this->actingAs($this->staff('rfc_reviewer'))->get(route('rfc.staff.index'))->assertForbidden();
     }
 
+    public function test_staff_photo_works_without_a_resolved_temp_path_and_checks_dimensions(): void
+    {
+        $this->refreshApplicationWithLocale('ar');
+        $this->seed();
+        Storage::fake('local');
+        $staff = $this->staff('rfc_reviewer');
+        $this->actingAs($staff);
+        $path = $staff->staffPhotoPath();
+        $disk = Storage::disk('local');
+
+        foreach (['jpg', 'png'] as $format) {
+            $file = UploadedFile::fake()->image('avatar.'.$format, 2048, 64);
+            $windowsUpload = new class($file->getPathname(), $file->getClientOriginalName(), null, null, true) extends UploadedFile
+            {
+                public function getRealPath(): string|false
+                {
+                    return false;
+                }
+            };
+            $this->post(route('staff.profile.update'), ['name' => $staff->name, 'photo' => $windowsUpload])
+                ->assertSessionHasNoErrors()->assertRedirect(route('staff.profile.show'));
+            $saved = $disk->get($path);
+            $this->assertSame([256, 256, IMAGETYPE_JPEG], array_slice(getimagesizefromstring($saved), 0, 3));
+        }
+
+        foreach ([[2049, 64], [64, 2049]] as [$width, $height]) {
+            $this->post(route('staff.profile.update'), [
+                'name' => 'Not saved',
+                'photo' => UploadedFile::fake()->image('large.png', $width, $height),
+            ])->assertSessionHasErrors('photo');
+            $this->assertSame($saved, $disk->get($path));
+            $this->assertNotSame('Not saved', $staff->fresh()->name);
+        }
+    }
+
     public function test_profile_is_personal_and_password_change_revokes_stale_access(): void
     {
         $this->refreshApplicationWithLocale('ar');
@@ -100,7 +135,7 @@ class RfcSupportTest extends TestCase
         DB::table('sessions')->insert(['id' => 'stale', 'user_id' => $owner->id, 'payload' => '', 'last_activity' => time()]);
         $this->post(route('staff.profile.password'), $pw + ['current_password' => 'OriginalSecret1!'])->assertSessionHasNoErrors()->assertRedirect();
         $this->assertTrue(Hash::check('Replacement2!', $owner->fresh()->password));
-        $this->assertFalse(Password::tokenExists($owner,$token));
-        $this->assertDatabaseMissing('sessions',['id' => 'stale']);
+        $this->assertFalse(Password::tokenExists($owner, $token));
+        $this->assertDatabaseMissing('sessions', ['id' => 'stale']);
     }
 }
