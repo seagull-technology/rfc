@@ -3503,6 +3503,7 @@ return [
         'platform_admin' => 'مدير المنصة',
         'moderator' => 'مشرف متابعة',
         'reporter' => 'معد تقارير',
+        'rfc_content_editor' => 'محرّر قوائم الهيئة (دور إضافي)',
         'rfc_it_support' => 'الدعم التقني للهيئة',
         'rfc_admin' => 'مدير الهيئة',
         'rfc_intake_officer' => 'موظف الاستلام في الهيئة',
@@ -3562,6 +3563,7 @@ return [
         'reports.export_dashboard' => 'تصدير ملخص اللوحة',
         'notifications.view' => 'عرض مركز الإشعارات',
         'audit.view' => 'عرض سجل التدقيق',
+        'lookups.manage' => 'إدارة قوائم النماذج ومواقع التصوير والجنسيات وأنواع العمل والعرض',
         'settings.manage' => 'إدارة الإعدادات',
     ],
 ];

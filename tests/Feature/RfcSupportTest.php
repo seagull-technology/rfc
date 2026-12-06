@@ -28,6 +28,46 @@ class RfcSupportTest extends TestCase
         return $user->fresh();
     }
 
+    public function test_content_editor_adds_only_lookup_management_to_an_rfc_manager(): void
+    {
+        $this->refreshApplicationWithLocale('ar');
+        $this->seed();
+        $manager = $this->staff('rfc_admin');
+        $rfc = $manager->primaryEntity();
+        $assignments = app(RoleAssignmentService::class);
+        $pages = ['filming-location-lookups', 'nationalities', 'work-release-lookups', 'form-lookups'];
+        $store = route('admin.filming-location-lookups.governorates.store');
+        $input = ['code' => 'test', 'name_en' => 'Test', 'name_ar' => 'اختبار'];
+
+        $this->actingAs($manager);
+        foreach ($pages as $page) {
+            $this->get(route("admin.$page.index"))->assertForbidden();
+        }
+        $this->post($store, $input)->assertForbidden();
+
+        $assignments->assignToEntity($manager, $rfc, 'rfc_content_editor');
+        $this->actingAs($manager->fresh());
+        $dashboard = $this->get(route('admin.dashboard'))->assertOk();
+        foreach ($pages as $page) {
+            $url = route("admin.$page.index");
+            $dashboard->assertSee('href="'.$url.'"', false);
+            $this->get($url)->assertOk();
+        }
+        foreach (['approval-routing', 'authority-escalations', 'integrations', 'users', 'groups'] as $page) {
+            $url = route("admin.$page.index");
+            $dashboard->assertDontSee('href="'.$url.'"', false);
+            $this->get($url)->assertForbidden();
+        }
+        $this->post($store, $input)->assertSessionHasNoErrors()->assertRedirect();
+        $this->assertDatabaseHas('governorates', $input);
+        $this->post(route('admin.approval-routing.store'))->assertForbidden();
+        $this->assertSame(['lookups.manage'], Role::findByName('rfc_content_editor')->permissions->pluck('name')->all());
+
+        $assignments->removeFromEntity($manager, $rfc, 'rfc_content_editor');
+        $this->actingAs($manager->fresh())->post($store, $input)->assertForbidden();
+        $this->get(route('admin.reports.index'))->assertOk();
+    }
+
     public function test_support_can_manage_only_unprivileged_rfc_staff(): void
     {
         $this->refreshApplicationWithLocale('ar');

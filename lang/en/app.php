@@ -3494,6 +3494,7 @@ return [
         'platform_admin' => 'Platform Admin',
         'moderator' => 'Moderator',
         'reporter' => 'Reporter',
+        'rfc_content_editor' => 'RFC content editor (additional role)',
         'rfc_it_support' => 'RFC IT Support',
         'rfc_admin' => 'RFC Admin',
         'rfc_intake_officer' => 'RFC Intake Officer',
@@ -3553,6 +3554,7 @@ return [
         'reports.export_dashboard' => 'Export dashboard summary',
         'notifications.view' => 'View notification center',
         'audit.view' => 'View audit logs',
+        'lookups.manage' => 'Manage form lists, filming locations, nationalities, work categories and release methods',
         'settings.manage' => 'Manage settings',
     ],
 ];

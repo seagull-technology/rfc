@@ -248,6 +248,8 @@
                                 <span class="item-name">{{ __('app.admin.navigation.approval_routing') }}</span>
                             </a>
                         </li>
+                    @endcan
+                    @canany(['settings.manage', 'lookups.manage'])
                         <li class="nav-item">
                             <a class="nav-link {{ request()->routeIs('admin.nationalities.*') ? 'active' : '' }}" href="{{ route('admin.nationalities.index') }}">
                                 <i class="icon"><i class="ph ph-globe-hemisphere-east fs-4"></i></i>
@@ -272,6 +274,8 @@
                                 <span class="item-name">{{ __('app.admin.navigation.form_lookups') }}</span>
                             </a>
                         </li>
+                    @endcanany
+                    @can('settings.manage')
                         <li class="nav-item">
                             <a class="nav-link {{ request()->routeIs('admin.authority-escalations.*') ? 'active' : '' }}" href="{{ route('admin.authority-escalations.index') }}">
                                 <i class="icon"><i class="ph ph-timer fs-4"></i></i>

@@ -394,75 +394,61 @@ Route::group([
                     ->middleware('permission:settings.manage')
                     ->name('integrations.sanad-status-test');
 
-                Route::get('/nationalities', [NationalityLookupController::class, 'index'])
-                    ->middleware('permission:settings.manage')
-                    ->name('nationalities.index');
-                Route::post('/nationalities', [NationalityLookupController::class, 'store'])
-                    ->middleware('permission:settings.manage')
-                    ->name('nationalities.store');
-                Route::post('/nationalities/{nationality}/update', [NationalityLookupController::class, 'update'])
-                    ->middleware('permission:settings.manage')
-                    ->name('nationalities.update');
-                Route::post('/nationalities/{nationality}/status', [NationalityLookupController::class, 'updateStatus'])
-                    ->middleware('permission:settings.manage')
-                    ->name('nationalities.status');
+                Route::middleware('permission:settings.manage|lookups.manage')->group(function (): void {
+                    Route::get('/nationalities', [NationalityLookupController::class, 'index'])
+                        ->name('nationalities.index');
+                    Route::post('/nationalities', [NationalityLookupController::class, 'store'])
+                        ->name('nationalities.store');
+                    Route::post('/nationalities/{nationality}/update', [NationalityLookupController::class, 'update'])
+                        ->name('nationalities.update');
+                    Route::post('/nationalities/{nationality}/status', [NationalityLookupController::class, 'updateStatus'])
+                        ->name('nationalities.status');
 
-                Route::get('/filming-location-lookups', [FilmingLocationLookupController::class, 'index'])
-                    ->middleware('permission:settings.manage')
-                    ->name('filming-location-lookups.index');
-                Route::post('/filming-location-lookups/governorates', [FilmingLocationLookupController::class, 'storeGovernorate'])
-                    ->middleware('permission:settings.manage')
-                    ->name('filming-location-lookups.governorates.store');
-                Route::post('/filming-location-lookups/governorates/{governorate}/update', [FilmingLocationLookupController::class, 'updateGovernorate'])
-                    ->middleware('permission:settings.manage')
-                    ->name('filming-location-lookups.governorates.update');
-                Route::post('/filming-location-lookups/governorates/{governorate}/status', [FilmingLocationLookupController::class, 'updateGovernorateStatus'])
-                    ->middleware('permission:settings.manage')
-                    ->name('filming-location-lookups.governorates.status');
-                Route::post('/filming-location-lookups/location-types', [FilmingLocationLookupController::class, 'storeLocationType'])
-                    ->middleware('permission:settings.manage')
-                    ->name('filming-location-lookups.location-types.store');
-                Route::post('/filming-location-lookups/location-types/{locationType}/update', [FilmingLocationLookupController::class, 'updateLocationType'])
-                    ->middleware('permission:settings.manage')
-                    ->name('filming-location-lookups.location-types.update');
-                Route::post('/filming-location-lookups/location-types/{locationType}/status', [FilmingLocationLookupController::class, 'updateLocationTypeStatus'])
-                    ->middleware('permission:settings.manage')
-                    ->name('filming-location-lookups.location-types.status');
+                    Route::get('/filming-location-lookups', [FilmingLocationLookupController::class, 'index'])
+                        ->name('filming-location-lookups.index');
+                    Route::post('/filming-location-lookups/governorates', [FilmingLocationLookupController::class, 'storeGovernorate'])
+                        ->name('filming-location-lookups.governorates.store');
+                    Route::post('/filming-location-lookups/governorates/{governorate}/update', [FilmingLocationLookupController::class, 'updateGovernorate'])
+                        ->name('filming-location-lookups.governorates.update');
+                    Route::post('/filming-location-lookups/governorates/{governorate}/status', [FilmingLocationLookupController::class, 'updateGovernorateStatus'])
+                        ->name('filming-location-lookups.governorates.status');
+                    Route::post('/filming-location-lookups/location-types', [FilmingLocationLookupController::class, 'storeLocationType'])
+                        ->name('filming-location-lookups.location-types.store');
+                    Route::post('/filming-location-lookups/location-types/{locationType}/update', [FilmingLocationLookupController::class, 'updateLocationType'])
+                        ->name('filming-location-lookups.location-types.update');
+                    Route::post('/filming-location-lookups/location-types/{locationType}/status', [FilmingLocationLookupController::class, 'updateLocationTypeStatus'])
+                        ->name('filming-location-lookups.location-types.status');
 
-                Route::get('/work-release-lookups', [WorkAndReleaseLookupController::class, 'index'])
-                    ->middleware('permission:settings.manage')
-                    ->name('work-release-lookups.index');
-                Route::post('/work-release-lookups/work-categories', [WorkAndReleaseLookupController::class, 'storeWorkCategory'])
-                    ->middleware(['permission:settings.manage', 'throttle:configuration-mutation'])
-                    ->name('work-release-lookups.work-categories.store');
-                Route::post('/work-release-lookups/work-categories/{workCategory}/update', [WorkAndReleaseLookupController::class, 'updateWorkCategory'])
-                    ->middleware(['permission:settings.manage', 'throttle:configuration-mutation'])
-                    ->name('work-release-lookups.work-categories.update');
-                Route::post('/work-release-lookups/work-categories/{workCategory}/status', [WorkAndReleaseLookupController::class, 'updateWorkCategoryStatus'])
-                    ->middleware(['permission:settings.manage', 'throttle:configuration-mutation'])
-                    ->name('work-release-lookups.work-categories.status');
-                Route::post('/work-release-lookups/release-methods', [WorkAndReleaseLookupController::class, 'storeReleaseMethod'])
-                    ->middleware(['permission:settings.manage', 'throttle:configuration-mutation'])
-                    ->name('work-release-lookups.release-methods.store');
-                Route::post('/work-release-lookups/release-methods/{releaseMethod}/update', [WorkAndReleaseLookupController::class, 'updateReleaseMethod'])
-                    ->middleware(['permission:settings.manage', 'throttle:configuration-mutation'])
-                    ->name('work-release-lookups.release-methods.update');
-                Route::post('/work-release-lookups/release-methods/{releaseMethod}/status', [WorkAndReleaseLookupController::class, 'updateReleaseMethodStatus'])
-                    ->middleware(['permission:settings.manage', 'throttle:configuration-mutation'])
-                    ->name('work-release-lookups.release-methods.status');
+                    Route::get('/work-release-lookups', [WorkAndReleaseLookupController::class, 'index'])
+                        ->name('work-release-lookups.index');
+                    Route::post('/work-release-lookups/work-categories', [WorkAndReleaseLookupController::class, 'storeWorkCategory'])
+                        ->middleware('throttle:configuration-mutation')
+                        ->name('work-release-lookups.work-categories.store');
+                    Route::post('/work-release-lookups/work-categories/{workCategory}/update', [WorkAndReleaseLookupController::class, 'updateWorkCategory'])
+                        ->middleware('throttle:configuration-mutation')
+                        ->name('work-release-lookups.work-categories.update');
+                    Route::post('/work-release-lookups/work-categories/{workCategory}/status', [WorkAndReleaseLookupController::class, 'updateWorkCategoryStatus'])
+                        ->middleware('throttle:configuration-mutation')
+                        ->name('work-release-lookups.work-categories.status');
+                    Route::post('/work-release-lookups/release-methods', [WorkAndReleaseLookupController::class, 'storeReleaseMethod'])
+                        ->middleware('throttle:configuration-mutation')
+                        ->name('work-release-lookups.release-methods.store');
+                    Route::post('/work-release-lookups/release-methods/{releaseMethod}/update', [WorkAndReleaseLookupController::class, 'updateReleaseMethod'])
+                        ->middleware('throttle:configuration-mutation')
+                        ->name('work-release-lookups.release-methods.update');
+                    Route::post('/work-release-lookups/release-methods/{releaseMethod}/status', [WorkAndReleaseLookupController::class, 'updateReleaseMethodStatus'])
+                        ->middleware('throttle:configuration-mutation')
+                        ->name('work-release-lookups.release-methods.status');
 
-                Route::get('/form-lookups', [FormLookupOptionController::class, 'index'])
-                    ->middleware('permission:settings.manage')
-                    ->name('form-lookups.index');
-                Route::post('/form-lookups', [FormLookupOptionController::class, 'store'])
-                    ->middleware('permission:settings.manage')
-                    ->name('form-lookups.store');
-                Route::post('/form-lookups/{option}/update', [FormLookupOptionController::class, 'update'])
-                    ->middleware('permission:settings.manage')
-                    ->name('form-lookups.update');
-                Route::post('/form-lookups/{option}/status', [FormLookupOptionController::class, 'updateStatus'])
-                    ->middleware('permission:settings.manage')
-                    ->name('form-lookups.status');
+                    Route::get('/form-lookups', [FormLookupOptionController::class, 'index'])
+                        ->name('form-lookups.index');
+                    Route::post('/form-lookups', [FormLookupOptionController::class, 'store'])
+                        ->name('form-lookups.store');
+                    Route::post('/form-lookups/{option}/update', [FormLookupOptionController::class, 'update'])
+                        ->name('form-lookups.update');
+                    Route::post('/form-lookups/{option}/status', [FormLookupOptionController::class, 'updateStatus'])
+                        ->name('form-lookups.status');
+                });
 
                 Route::get('/approval-routing', [ApprovalRoutingRuleController::class, 'index'])
                     ->middleware('permission:settings.manage')

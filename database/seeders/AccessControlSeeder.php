@@ -218,6 +218,7 @@ class AccessControlSeeder extends Seeder
             'reports.export',
             'notifications.view',
             'audit.view',
+            'lookups.manage',
             'settings.manage',
         ];
     }
@@ -272,6 +273,7 @@ class AccessControlSeeder extends Seeder
                 'reports.view.all',
                 'reports.export',
             ],
+            'rfc_content_editor' => ['lookups.manage'],
             'rfc_it_support' => ['rfc.users.manage'],
             'rfc_admin' => [
                 'access.admin-panel',
@@ -407,6 +409,7 @@ class AccessControlSeeder extends Seeder
                 'reporter',
             ],
             'rfc' => [
+                'rfc_content_editor',
                 'rfc_it_support',
                 'rfc_admin',
                 'rfc_intake_officer',
