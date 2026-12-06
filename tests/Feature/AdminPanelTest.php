@@ -73,7 +73,12 @@ class AdminPanelTest extends TestCase
         $dashboardResponse
             ->assertOk()
             ->assertSeeText('Royal Film Commission - Jordan')
+            ->assertDontSee('href="'.route('admin.permits.index').'"', false)
+            ->assertSee('href="'.route('admin.reports.index').'"', false)
             ->assertSee('dashboard-demo2-shell', false);
+
+        $this->get(route('admin.reports.index'))->assertOk();
+        $this->assertTrue($rfcOwner->canForEntity($rfcEntity, 'permits.issue'));
     }
 
     public function test_seeded_super_admin_can_open_admin_dashboard(): void
@@ -89,6 +94,8 @@ class AdminPanelTest extends TestCase
             ->assertOk()
             ->assertSeeText('Dashboard')
             ->assertSeeText('Platform Administration')
+            ->assertSee('href="'.route('admin.permits.index').'"', false)
+            ->assertSee('href="'.route('admin.reports.index').'"', false)
             ->assertSee('admin-dashboard-table-scroll', false)
             ->assertSee('dashboard-demo2-shell', false)
             ->assertDontSee('workflow-queue-table', false)
@@ -804,7 +811,8 @@ class AdminPanelTest extends TestCase
             ->assertSeeText(__('app.admin.navigation.applications'))
             ->assertSeeText(__('app.admin.navigation.scouting_requests'))
             ->assertSeeText(__('app.admin.navigation.contact_center'))
-            ->assertSeeText(__('app.admin.navigation.permits'))
+            ->assertDontSee('href="'.route('admin.permits.index').'"', false)
+            ->assertDontSee('href="'.route('admin.reports.index').'"', false)
             ->assertSeeText(__('app.admin.dashboard.title'))
             ->assertSeeText(__('app.admin.dashboard.operational_kpis_title'))
             ->assertSeeText(__('app.admin.dashboard.operational_kpis_intro'))

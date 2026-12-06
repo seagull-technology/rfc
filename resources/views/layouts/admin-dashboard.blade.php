@@ -209,14 +209,14 @@
                             </a>
                         </li>
                     @endcan
-                    @can('permits.view.all')
+                    @if ($currentAdminEntity?->group?->code !== 'rfc' && $currentAdmin?->can('permits.view.all'))
                         <li class="nav-item">
                             <a class="nav-link {{ request()->routeIs('admin.permits.*') ? 'active' : '' }}" href="{{ route('admin.permits.index') }}">
                                 <i class="icon"><i class="ph ph-seal-check fs-4"></i></i>
                                 <span class="item-name">{{ __('app.admin.navigation.permits') }}</span>
                             </a>
                         </li>
-                    @endcan
+                    @endif
                     @can('reports.view.all')
                         <li class="nav-item">
                             <a class="nav-link {{ request()->routeIs('admin.reports.*') ? 'active' : '' }}" href="{{ route('admin.reports.index') }}">
