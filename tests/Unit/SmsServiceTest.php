@@ -3,6 +3,8 @@
 namespace Tests\Unit;
 
 use App\Services\SmsService;
+use GuzzleHttp\Exception\ConnectException;
+use GuzzleHttp\Promise\Create;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
@@ -10,6 +12,59 @@ use Tests\TestCase;
 
 class SmsServiceTest extends TestCase
 {
+    public function test_a_gateway_connect_timeout_retries_the_same_payload_once_before_any_bytes_were_sent(): void
+    {
+        app()->detectEnvironment(fn (): string => 'production');
+        Cache::put('gov_sms_token', 'test-token', now()->addSeconds(45));
+        config()->set('services.gov_sms.base', 'https://bulk-sms.gov.jo');
+        $payloads = [];
+
+        Http::fake(function (Request $request) use (&$payloads) {
+            $payloads[] = $request->data();
+
+            return count($payloads) === 1
+                ? Create::rejectionFor(new ConnectException('Connection timed out', $request->toPsrRequest(), null, [
+                    'errno' => 28, 'request_size' => 0, 'size_upload' => 0.0,
+                ]))
+                : Http::response(['E001' => 'accepted']);
+        });
+
+        $result = app(SmsService::class)->send('Code 01234', '0791234567');
+        $this->assertTrue($result['ok']);
+        $this->assertCount(2, $payloads);
+        $this->assertSame($payloads[0], $payloads[1]);
+    }
+
+    public function test_a_timeout_after_sending_bytes_never_replays_the_sms(): void
+    {
+        app()->detectEnvironment(fn (): string => 'production');
+        Cache::put('gov_sms_token', 'test-token', now()->addSeconds(45));
+        config()->set('services.gov_sms.base', 'https://bulk-sms.gov.jo');
+        Http::fake(fn (Request $request) => Create::rejectionFor(
+            new ConnectException('Operation timed out', $request->toPsrRequest(), null, [
+                'errno' => 28, 'request_size' => 312, 'size_upload' => 111.0,
+            ])
+        ));
+
+        $result = app(SmsService::class)->send('Code 01234', '0791234567');
+        $this->assertFalse($result['ok']);
+        Http::assertSentCount(1);
+    }
+
+    public function test_transient_auth_failure_recovers_with_a_single_sms(): void
+    {
+        app()->detectEnvironment(fn (): string => 'production');
+        Cache::forget('gov_sms_token');
+        config()->set('services.gov_sms.base', 'https://bulk-sms.gov.jo');
+        Http::fake([
+            '*/authenticate' => Http::sequence()->pushStatus(503)->push(['token' => 'valid']),
+            '*/sendSmsNotifications' => Http::response(['E001' => 'accepted']),
+        ]);
+
+        $this->assertTrue(app(SmsService::class)->send('Code 01234', '0791234567')['ok']);
+        Http::assertSentCount(3);
+    }
+
     public function test_sms_auth_connection_failure_returns_structured_failure(): void
     {
         app()->detectEnvironment(fn (): string => 'production');

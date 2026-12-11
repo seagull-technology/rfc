@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Auth;
 use App\Http\Controllers\Controller;
 use App\Models\User;
 use App\Services\OtpService;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -35,7 +36,7 @@ class OtpController extends Controller
         ]);
     }
 
-    public function store(Request $request, OtpService $otpService): RedirectResponse
+    public function store(Request $request, OtpService $otpService): RedirectResponse|JsonResponse
     {
         $request->validate([
             'code' => ['required', 'digits:5'],
@@ -44,13 +45,17 @@ class OtpController extends Controller
         $user = $this->pendingUser($request);
 
         if (! $user) {
-            return redirect()->route('login');
+            return $request->expectsJson()
+                ? response()->json(['redirect' => route('login')], 401)
+                : redirect()->route('login');
         }
 
         if (! $otpService->verifyLoginOtp($user, $request->string('code')->toString())) {
-            return back()->withErrors([
-                'code' => __('app.auth.otp_invalid'),
-            ]);
+            $message = __('app.auth.otp_invalid');
+
+            return $request->expectsJson()
+                ? response()->json(['errors' => ['code' => [$message]]], 422)
+                : back()->withErrors(['code' => $message]);
         }
 
         Auth::login($user);
@@ -67,7 +72,9 @@ class OtpController extends Controller
             'last_login_at' => now(),
         ])->save();
 
-        return redirect()->route('dashboard');
+        return $request->expectsJson()
+            ? response()->json(['verified' => true, 'redirect' => route('dashboard')])
+            : redirect()->route('dashboard');
     }
 
     public function resend(Request $request, OtpService $otpService): RedirectResponse
@@ -94,7 +101,7 @@ class OtpController extends Controller
             userAgent: (string) $request->userAgent(),
         );
 
-        if (! $issuedOtp['sms']['ok'] && ! $this->shouldShowDebugCode()) {
+        if (! $issuedOtp['sms']['ok'] && ! config('services.otp_debug_fallback', false)) {
             return back()->withErrors([
                 'code' => __('app.auth.otp_resend_failed'),
             ]);

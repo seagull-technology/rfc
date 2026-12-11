@@ -4,7 +4,10 @@ namespace App\Services;
 
 use App\Support\ApprovedOutboundUrl;
 use App\Support\PhoneNumber;
+use GuzzleHttp\Exception\ConnectException;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\PendingRequest;
+use Illuminate\Http\Client\RequestException;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
@@ -134,7 +137,7 @@ class SmsService
     {
         return Cache::remember(self::TOKEN_CACHE_KEY, now()->addSeconds($this->tokenCacheSeconds()), function () {
             try {
-                $response = $this->request()
+                $response = $this->request(authenticating: true)
                     ->post('/authenticate', [
                         'username' => config('services.gov_sms.username'),
                         'password' => config('services.gov_sms.password'),
@@ -172,12 +175,30 @@ class SmsService
         });
     }
 
-    private function request(): PendingRequest
+    private function request(bool $authenticating = false): PendingRequest
     {
         return Http::withOptions(['allow_redirects' => false])
             ->baseUrl(rtrim((string) config('services.gov_sms.base'), '/'))
             ->acceptJson()
             ->asJson()
+            ->retry(2, 250, function (?Throwable $error) use ($authenticating): bool {
+                if ($error instanceof RequestException) {
+                    return $authenticating && in_array($error->response->status(), [502, 503, 504], true);
+                }
+
+                if (! $error instanceof ConnectionException) {
+                    return false;
+                }
+
+                $cause = $error->getPrevious();
+                $stats = $cause instanceof ConnectException ? $cause->getHandlerContext() : [];
+
+                // A response timeout can follow a successful SMS submission. Only replay
+                // the send if cURL confirms no request bytes left this server.
+                return in_array($stats['errno'] ?? null, [6, 7, 28], true)
+                    && ($authenticating || (($stats['request_size'] ?? null) === 0
+                        && (float) ($stats['size_upload'] ?? -1) === 0.0));
+            }, throw: false)
             ->connectTimeout(max(1, (int) config('services.gov_sms.connect_timeout', 5)))
             ->timeout(max(1, (int) config('services.gov_sms.timeout', 15)));
     }

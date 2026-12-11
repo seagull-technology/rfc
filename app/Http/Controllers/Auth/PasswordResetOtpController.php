@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Jobs\SendPasswordResetOtp;
 use App\Models\User;
 use App\Services\OtpService;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Password;
@@ -35,7 +36,7 @@ class PasswordResetOtpController extends Controller
         ]);
     }
 
-    public function store(Request $request, OtpService $otpService): RedirectResponse
+    public function store(Request $request, OtpService $otpService): RedirectResponse|JsonResponse
     {
         $request->validate([
             'code' => ['required', 'digits:5'],
@@ -51,9 +52,11 @@ class PasswordResetOtpController extends Controller
         }, 1_000_000);
 
         if (! $verified) {
-            return back()->withErrors([
-                'code' => __('app.auth.otp_invalid'),
-            ]);
+            $message = __('app.auth.otp_invalid');
+
+            return $request->expectsJson()
+                ? response()->json(['errors' => ['code' => [$message]]], 422)
+                : back()->withErrors(['code' => $message]);
         }
 
         $token = Password::broker()->createToken($user);
@@ -70,7 +73,11 @@ class PasswordResetOtpController extends Controller
             'verified_password_reset_email' => $user->email,
         ]);
 
-        return redirect()->route('password.reset', ['token' => $token]);
+        $url = route('password.reset', ['token' => $token]);
+
+        return $request->expectsJson()
+            ? response()->json(['verified' => true, 'redirect' => $url])->header('Cache-Control', 'no-store')
+            : redirect()->to($url);
     }
 
     public function resend(Request $request, OtpService $otpService): RedirectResponse

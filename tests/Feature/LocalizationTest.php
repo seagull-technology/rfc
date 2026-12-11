@@ -35,7 +35,7 @@ class LocalizationTest extends TestCase
         $this->get('/ar/forgot-password')->assertOk();
     }
 
-    public function test_arabic_otp_page_keeps_first_digit_focused_from_rtl_start(): void
+    public function test_arabic_otp_page_isolates_the_masked_phone_and_code_from_rtl_prose(): void
     {
         $this->refreshApplicationWithLocale('ar');
 
@@ -52,6 +52,9 @@ class LocalizationTest extends TestCase
         $response
             ->assertOk()
             ->assertSee('dir="rtl"', false)
+            ->assertSee('<bdi class="otp-phone" dir="ltr">******2233</bdi>', false)
+            ->assertDontSee('0791112233')
+            ->assertSee('id="otp-digits" dir="ltr"', false)
             ->assertSee('data-index="0"', false)
             ->assertSee('autofocus', false)
             ->assertSee('data-otp-autofocus="true"', false)

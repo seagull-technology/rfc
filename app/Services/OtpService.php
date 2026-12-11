@@ -24,7 +24,7 @@ class OtpService
      */
     public function issueLoginOtp(User $user, ?string $ipAddress = null, ?string $userAgent = null): array
     {
-        return $this->issueOtp(
+        $issued = $this->issueOtp(
             user: $user,
             purpose: self::PURPOSE_LOGIN,
             notificationType: 'login_otp',
@@ -33,6 +33,13 @@ class OtpService
             ipAddress: $ipAddress,
             userAgent: $userAgent,
         );
+
+        // A failed login delivery must not leave a usable code or start a resend cooldown.
+        if (! $issued['sms']['ok'] && ! config('services.otp_debug_fallback', false)) {
+            $issued['otp']->delete();
+        }
+
+        return $issued;
     }
 
     /**

@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\User;
+use App\Services\OtpService;
 use App\Services\SmsService;
 use Database\Seeders\AccessControlSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -154,6 +155,26 @@ class PasswordResetFlowTest extends TestCase
 
         $this->post(route('password.otp.store'), ['code' => '12345'])
             ->assertSessionHasErrors('code');
+    }
+
+    public function test_async_password_reset_verifies_the_code_before_releasing_the_reset_url(): void
+    {
+        $user = User::factory()->create(['phone' => '0791112233', 'status' => 'active']);
+        $code = app(OtpService::class)->issuePasswordResetOtp($user)['code'];
+        $this->withSession([
+            'pending_password_reset_identifier' => $user->email,
+            'pending_password_reset_user_id' => $user->getKey(),
+        ])->postJson(route('password.otp.store'), ['code' => $code === '00000' ? '00001' : '00000'])
+            ->assertUnprocessable()->assertJsonValidationErrors('code')
+            ->assertSessionMissing('verified_password_reset_token');
+
+        $this->postJson(route('password.otp.store'), ['code' => $code])
+            ->assertOk()->assertSessionHas('verified_password_reset_token')
+            ->assertExactJson([
+                'verified' => true,
+                'redirect' => route('password.reset', ['token' => session('verified_password_reset_token')]),
+            ]);
+        $this->assertGuest();
     }
 
     public function test_user_can_reset_password_after_verifying_otp(): void

@@ -6,6 +6,7 @@ use App\Models\Entity;
 use App\Models\Group;
 use App\Models\User;
 use App\Notifications\RegistrationCompletionRequestedNotification;
+use App\Services\OtpService;
 use App\Services\SmsService;
 use App\Services\StudentRegistrationLookupService;
 use Database\Seeders\AccessControlSeeder;
@@ -1199,6 +1200,34 @@ class AuthFlowTest extends TestCase
 
         $this->assertSame(5, strlen((string) session('otp_debug_code')));
         $this->assertGuest();
+    }
+
+    public function test_failed_login_otp_delivery_does_not_start_the_resend_cooldown(): void
+    {
+        config()->set('services.otp_debug_fallback', false);
+        $this->mock(SmsService::class)->shouldReceive('send')->once()->andReturn(['ok' => false]);
+        $user = User::factory()->create(['phone' => '0791112233', 'status' => 'active']);
+        $this->withSession(['pending_auth_user_id' => $user->getKey()])
+            ->post(route('otp.resend'))->assertSessionHasErrors('code');
+        $this->assertDatabaseCount('login_otps', 0);
+        $this->assertSame(0, app(OtpService::class)->resendAvailableIn($user));
+    }
+
+    public function test_only_a_valid_pending_login_code_returns_json_confirmation(): void
+    {
+        $user = User::factory()->create(['phone' => '0791112233', 'status' => 'active']);
+        $code = app(OtpService::class)->issueLoginOtp($user)['code'];
+        $wrong = $code === '00000' ? '00001' : '00000';
+
+        $this->postJson(route('otp.store'), ['code' => $code])->assertUnauthorized();
+        $this->withSession(['pending_auth_user_id' => $user->getKey()])
+            ->postJson(route('otp.store'), ['code' => $wrong])
+            ->assertUnprocessable()->assertJsonValidationErrors('code')->assertJsonMissing(['verified' => true]);
+        $this->assertGuest();
+        $this->postJson(route('otp.store'), ['code' => $code])
+            ->assertOk()->assertExactJson(['verified' => true, 'redirect' => route('dashboard')])
+            ->assertSessionMissing('pending_auth_user_id');
+        $this->assertAuthenticatedAs($user);
     }
 
     public function test_otp_page_marks_first_digit_for_autofocus(): void
