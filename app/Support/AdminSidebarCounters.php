@@ -3,6 +3,7 @@
 namespace App\Support;
 
 use App\Models\Application as FilmApplication;
+use App\Models\Entity;
 use App\Models\ScoutingRequest;
 use App\Models\User;
 use Illuminate\Support\Facades\Cache;
@@ -10,12 +11,13 @@ use Illuminate\Support\Facades\Cache;
 class AdminSidebarCounters
 {
     /**
-     * @return array{applications:int,scouting_requests:int,contact_center:int}
+     * @return array{registrations:int,applications:int,scouting_requests:int,contact_center:int}
      */
     public static function forUser(?User $user): array
     {
         if (! $user) {
             return [
+                'registrations' => 0,
                 'applications' => 0,
                 'scouting_requests' => 0,
                 'contact_center' => 0,
@@ -25,6 +27,13 @@ class AdminSidebarCounters
         $ttl = now()->addSeconds((int) config('cache.sidebar_ttl', 30));
 
         return [
+            'registrations' => $user->primaryEntity()?->code === 'rfc-jordan'
+                && NotificationRecipients::registrationReviewers($user->getKey())->isNotEmpty()
+                    ? Entity::query()
+                        ->where('status', 'pending_review')
+                        ->whereIn('registration_type', ['student', 'company', 'ngo', 'school'])
+                        ->count()
+                    : 0,
             'applications' => Cache::remember(
                 'admin-sidebar:application-responses:v1',
                 $ttl,

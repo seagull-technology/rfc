@@ -8,9 +8,44 @@ use App\Models\Entity;
 use App\Models\ScoutingRequest;
 use App\Models\User;
 use Illuminate\Support\Collection;
+use Spatie\Permission\PermissionRegistrar;
 
 class NotificationRecipients
 {
+    /** @return Collection<int, User> */
+    public static function registrationReviewers(?int $userId = null): Collection
+    {
+        $rfc = Entity::query()
+            ->where('code', 'rfc-jordan')
+            ->where('status', 'active')
+            ->whereHas('group', fn ($query) => $query->where('code', 'rfc'))
+            ->first();
+
+        if (! $rfc) {
+            return collect();
+        }
+
+        $registrar = app(PermissionRegistrar::class);
+        $previous = $registrar->getPermissionsTeamId();
+        $registrar->setPermissionsTeamId($rfc->getKey());
+
+        try {
+            return $rfc->users()
+                ->where('users.status', 'active')
+                ->wherePivot('status', 'active')
+                ->when($userId !== null, fn ($query) => $query->where('users.id', $userId))
+                ->whereHas('roles', fn ($query) => $query->where('roles.name', 'rfc_admin')->where('guard_name', 'web'))
+                ->permission('access.admin-panel')
+                ->permission('entities.view')
+                ->permission('entities.manage')
+                ->get()
+                ->unique('id')
+                ->values();
+        } finally {
+            $registrar->setPermissionsTeamId($previous);
+        }
+    }
+
     /**
      * @return Collection<int, User>
      */

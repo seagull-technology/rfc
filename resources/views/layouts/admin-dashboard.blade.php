@@ -2,15 +2,14 @@
     $currentAdmin = auth()->user();
     $isSupport = request()->attributes->get('rfc_support', false);
     $adminHome = route($isSupport ? 'rfc.staff.index' : 'admin.dashboard');
-    $layoutUnreadNotifications = $currentAdmin?->unreadNotifications ?? collect();
-    $layoutNotificationCount = $layoutUnreadNotifications->count();
+    $layoutNotificationCount = $currentAdmin?->unreadNotifications()->count() ?? 0;
     $layoutNotificationItems = $notificationItems ?? ($currentAdmin?->notifications()->latest()->take(5)->get() ?? collect());
     $currentAdminEntity = $currentAdmin?->primaryEntity();
     $adminAvailableEntities = $currentAdmin?->availableEntities() ?? collect();
     $layoutProfileEntityName = $profileEntityName ?? $currentAdmin?->primaryEntity()?->displayName() ?? __('app.dashboard.no_entity');
     $layoutProfileEmail = $profileEmail ?? $currentAdmin?->email ?? '';
     $layoutProfileLogo = \App\Support\EntityLogo::url($currentAdminEntity, 'images/logo.svg');
-    $layoutSidebarCounters = $layoutSidebarCounters ?? ['applications' => 0, 'scouting_requests' => 0, 'contact_center' => 0];
+    $layoutSidebarCounters = $layoutSidebarCounters ?? ['registrations' => 0, 'applications' => 0, 'scouting_requests' => 0, 'contact_center' => 0];
     $hasStaffProfile = in_array($currentAdminEntity?->group?->code, ['admins', 'rfc'], true);
     if ($hasStaffProfile && Storage::disk('local')->exists($currentAdmin->staffPhotoPath())) {
         $layoutProfileLogo = route('staff.profile.image');
@@ -169,6 +168,9 @@
                             <a class="nav-link {{ request()->routeIs('admin.entities.*') ? 'active' : '' }}" href="{{ route('admin.entities.index') }}">
                                 <i class="icon"><i class="ph ph-users-three fs-4"></i></i>
                                 <span class="item-name">{{ __('app.admin.navigation.entities') }}</span>
+                                @if (($layoutSidebarCounters['registrations'] ?? 0) > 0)
+                                    <span class="badge bg-danger rounded-pill admin-sidebar-counter" data-sidebar-counter="registrations">{{ $layoutSidebarCounters['registrations'] }}</span>
+                                @endif
                             </a>
                         </li>
                     @endcan

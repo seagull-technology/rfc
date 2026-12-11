@@ -6,9 +6,11 @@ use App\Http\Controllers\Controller;
 use App\Models\Entity;
 use App\Models\Group;
 use App\Models\User;
+use App\Notifications\RegistrationSubmittedNotification;
 use App\Services\CompanyRegistrationLookupService;
 use App\Services\RoleAssignmentService;
 use App\Services\StudentRegistrationLookupService;
+use App\Support\NotificationRecipients;
 use App\Support\PasswordPolicy;
 use App\Support\PhoneNumber;
 use App\Support\RegistrationValidationAudit;
@@ -19,6 +21,7 @@ use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Support\Timebox;
@@ -199,6 +202,7 @@ class RegisterController extends Controller
                 ]);
 
                 $roleAssignmentService->assignToEntity($user, $entity, 'applicant_owner');
+                $this->notifyReviewers($entity);
             });
 
             return $this->registrationAcknowledgement($request);
@@ -293,7 +297,7 @@ class RegisterController extends Controller
                     'status' => 'pending_review',
                     'metadata' => array_filter(array_merge([
                         'address' => $data['address'],
-                        'description' => $data['description'] ?: null,
+                        'description' => $data['description'] ?? null,
                         'company_registration_date' => $data['company_registration_date'],
                         'company_capital' => $data['company_capital'],
                         'organization_type' => $data['organization_type'] ?? null,
@@ -314,6 +318,7 @@ class RegisterController extends Controller
                 ]);
 
                 $roleAssignmentService->assignToEntity($user, $entity, 'applicant_owner');
+                $this->notifyReviewers($entity);
             });
 
             return $this->registrationAcknowledgement($request);
@@ -380,7 +385,7 @@ class RegisterController extends Controller
                     'status' => 'pending_review',
                     'metadata' => array_filter(array_merge([
                         'address' => $data['address'],
-                        'description' => $data['description'] ?: null,
+                        'description' => $data['description'] ?? null,
                         'registration_document_path' => $documentPath,
                         'registration_document_name' => $document->getClientOriginalName(),
                         'registration_document_mime' => $document->getClientMimeType(),
@@ -394,6 +399,7 @@ class RegisterController extends Controller
                 ]);
 
                 $roleAssignmentService->assignToEntity($user, $entity, 'applicant_owner');
+                $this->notifyReviewers($entity);
             });
 
             return $this->registrationAcknowledgement($request);
@@ -431,6 +437,11 @@ class RegisterController extends Controller
                 'submit_label' => __('app.auth.register_submit.school'),
             ],
         ];
+    }
+
+    private function notifyReviewers(Entity $entity): void
+    {
+        Notification::send(NotificationRecipients::registrationReviewers(), new RegistrationSubmittedNotification($entity));
     }
 
     private function makeUsername(string $registrationType, string $identifier): string

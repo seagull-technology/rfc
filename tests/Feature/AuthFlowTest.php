@@ -6,6 +6,7 @@ use App\Models\Entity;
 use App\Models\Group;
 use App\Models\User;
 use App\Notifications\RegistrationCompletionRequestedNotification;
+use App\Notifications\RegistrationSubmittedNotification;
 use App\Services\OtpService;
 use App\Services\SmsService;
 use App\Services\StudentRegistrationLookupService;
@@ -73,6 +74,7 @@ class AuthFlowTest extends TestCase
 
         $this->assertSame('student', $user->registration_type);
         $this->assertSame('student', $entity->registration_type);
+        $this->assertDatabaseHas('notifications', ['type' => RegistrationSubmittedNotification::class]);
         $this->assertSame('pending_review', $user->status);
         $this->assertSame('pending_review', $entity->status);
         $this->assertSame($studentData['full_name'], $user->name);
@@ -494,6 +496,7 @@ class AuthFlowTest extends TestCase
 
         $this->assertSame('company', $entity->registration_type);
         $this->assertSame('company', $user->registration_type);
+        $this->assertDatabaseHas('notifications', ['type' => RegistrationSubmittedNotification::class]);
         $this->assertSame('pending_review', $entity->status);
         $this->assertSame('pending_review', $user->status);
         $this->assertSame($companyData['entity_name'], $entity->name_en);
@@ -1315,6 +1318,7 @@ class AuthFlowTest extends TestCase
 
         $this->assertSame($registrationType, $entity->registration_type);
         $this->assertSame($registrationType, $user->registration_type);
+        $this->assertDatabaseHas('notifications', ['type' => RegistrationSubmittedNotification::class]);
         $this->assertSame('pending_review', $entity->status);
         $this->assertSame('pending_review', $user->status);
         $this->assertSame($address, data_get($entity->metadata, 'address'));

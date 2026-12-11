@@ -30,6 +30,8 @@ return [
 
     'default' => env('MAIL_MAILER', 'log'),
 
+    'registration_review_alerts' => env('MAIL_REGISTRATION_REVIEW_ALERTS', false),
+
     /*
     |--------------------------------------------------------------------------
     | Mailer Configurations
