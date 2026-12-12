@@ -47,8 +47,8 @@ class AdminSidebarCounters
     private static function requestCount(Builder $records): int
     {
         // Keep one row per request even when a clarification reply also put it back in intake.
-        $hasDocuments = $records->getModel() instanceof FilmApplication;
-        $records->select('status', 'submitted_at')
+        $responseTimes = ['submitted_at', 'last_applicant_correspondence_at'];
+        $records->select('status', 'submitted_at', 'reviewed_at')
             ->selectRaw("CASE WHEN TRIM(review_note) <> '' THEN reviewed_at END AS review_note_at")
             ->whereNotIn('status', ['draft', 'needs_clarification', 'approved', 'rejected'])
             ->withMax([
@@ -58,18 +58,25 @@ class AdminSidebarCounters
                 'correspondences as last_applicant_correspondence_at' => fn ($builder) => $builder->where('sender_type', 'applicant'),
             ], 'created_at');
 
-        if ($hasDocuments) {
+        if ($records->getModel() instanceof FilmApplication) {
             $records->withMax('documents as last_applicant_document_at', 'created_at');
+            $responseTimes[] = 'last_applicant_document_at';
         }
 
         // Older requests may have a review note without a clarification history entry.
         $clarification = DB::raw('COALESCE(last_clarification_at, review_note_at)');
 
-        return DB::query()->fromSub($records, 'requests')
-            ->where('status', 'submitted')
-            ->orWhereColumn('submitted_at', '>=', $clarification)
-            ->orWhereColumn('last_applicant_correspondence_at', '>=', $clarification)
-            ->when($hasDocuments, fn ($query) => $query->orWhereColumn('last_applicant_document_at', '>=', $clarification))
-            ->count();
+        $pending = DB::query()->fromSub($records, 'requests')->where('status', 'submitted');
+
+        // A saved RFC decision handles all replies through reviewed_at. Viewing never changes it.
+        foreach ($responseTimes as $responseAt) {
+            $pending->orWhere(function ($query) use ($responseAt, $clarification) {
+                $query->whereColumn($responseAt, '>=', $clarification)
+                    ->where(fn ($review) => $review->whereNull('reviewed_at')
+                        ->orWhereColumn($responseAt, '>', 'reviewed_at'));
+            });
+        }
+
+        return $pending->count();
     }
 }

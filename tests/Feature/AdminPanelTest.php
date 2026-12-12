@@ -828,16 +828,10 @@ class AdminPanelTest extends TestCase
             ->assertDontSee(route('admin.reports.export'), false);
     }
 
-    public function test_admin_sidebar_counts_new_requests_and_applicant_replies_once_alongside_inbox_messages(): void
+    /** @return array{Application, ScoutingRequest, User} */
+    private function createRequestsWithClarificationReplies(User $admin): array
     {
-        $this->refreshApplicationWithLocale('en');
-        $this->seed(AccessControlSeeder::class);
-
-        $admin = User::query()->where('email', 'superadmin@rfc.local')->firstOrFail();
         $group = Group::query()->where('code', 'organizations')->firstOrFail();
-        $summary = route('admin.notifications.summary');
-        $empty = ['applications' => 0, 'scouting_requests' => 0, 'contact_center' => 0];
-        $this->actingAs($admin)->getJson($summary)->assertOk()->assertJson($empty);
 
         $entity = Entity::query()->create([
             'group_id' => $group->getKey(),
@@ -867,6 +861,9 @@ class AdminPanelTest extends TestCase
             'status' => 'active',
             'joined_at' => now(),
         ]);
+        app(PermissionRegistrar::class)->setPermissionsTeamId($entity->getKey());
+        $user->assignRole('applicant_owner');
+        app(PermissionRegistrar::class)->setPermissionsTeamId(null);
 
         $application = Application::query()->create([
             'code' => 'REQ-COUNTER-1',
@@ -936,6 +933,20 @@ class AdminPanelTest extends TestCase
             'message' => 'Sharing the updated scouting schedule.',
         ]);
 
+        return [$application, $scoutingRequest, $user];
+    }
+
+    public function test_admin_sidebar_counts_new_requests_and_applicant_replies_once_alongside_inbox_messages(): void
+    {
+        $this->refreshApplicationWithLocale('en');
+        $this->seed(AccessControlSeeder::class);
+
+        $admin = User::query()->where('email', 'superadmin@rfc.local')->firstOrFail();
+        $summary = route('admin.notifications.summary');
+        $empty = ['applications' => 0, 'scouting_requests' => 0, 'contact_center' => 0];
+        $this->actingAs($admin)->getJson($summary)->assertOk()->assertJson($empty);
+        [$application, $scoutingRequest] = $this->createRequestsWithClarificationReplies($admin);
+
         $newRequests = collect([$application, $scoutingRequest])->map(function ($request) {
             $new = $request->replicate()->fill([
                 'code' => $request->code.'-NEW',
@@ -1002,10 +1013,58 @@ class AdminPanelTest extends TestCase
         // Older records can carry a review note without any status history.
         $application->statusHistory()->delete();
         $application->documents()->delete();
-        $application->update(['status' => 'under_review', 'submitted_at' => $application->reviewed_at]);
+        $application->update(['status' => 'under_review', 'submitted_at' => $application->reviewed_at->copy()->addSecond()]);
         $this->getJson($summary)->assertOk()->assertJsonPath('applications', 1);
         $application->update(['review_note' => null]);
         $this->getJson($summary)->assertOk()->assertJson($empty);
+    }
+
+    public function test_sidebar_clears_each_reply_on_review_but_not_on_open_and_counts_later_replies(): void
+    {
+        $this->refreshApplicationWithLocale('en');
+        $this->seed(AccessControlSeeder::class);
+        $this->freezeTime();
+
+        $admin = User::where('email', 'superadmin@rfc.local')->firstOrFail();
+        $reviewer = User::where('email', 'ref@ref.test')->firstOrFail();
+        [$application, $scouting, $applicant] = $this->createRequestsWithClarificationReplies($admin);
+        $summary = route('admin.notifications.summary');
+        $both = ['applications' => 1, 'scouting_requests' => 1];
+        $none = ['applications' => 0, 'scouting_requests' => 0];
+
+        $this->actingAs($admin)->getJson($summary)->assertOk()->assertJson($both);
+        $this->get(route('admin.applications.show', $application))->assertOk();
+        $this->get(route('admin.scouting-requests.show', $scouting))->assertOk();
+        $this->getJson($summary)->assertOk()->assertJson($both);
+        $this->postJson(route('admin.applications.review', $application), ['decision' => 'returned'])
+            ->assertUnprocessable();
+        $this->postJson(route('admin.scouting-requests.review', $scouting), ['decision' => 'needs_clarification'])
+            ->assertUnprocessable();
+        $this->getJson($summary)->assertOk()->assertJson($both);
+
+        // A decision saved in the same second as the response still handles it.
+        $this->post(route('admin.applications.review', $application), ['decision' => 'accepted'])
+            ->assertRedirect(route('admin.applications.show', $application));
+        $this->getJson($summary)->assertOk()->assertJson(['applications' => 0, 'scouting_requests' => 1]);
+        $this->post(route('admin.scouting-requests.review', $scouting), ['decision' => 'under_review', 'note' => 'Review started'])
+            ->assertRedirect(route('admin.scouting-requests.show', $scouting));
+        $this->getJson($summary)->assertOk()->assertJson($none);
+        $this->actingAs($reviewer)->getJson($summary)->assertOk()->assertJson($none);
+
+        $this->travel(1)->minute();
+        $reply = ['subject' => 'Updated dates', 'message' => 'We have confirmed the new dates.'];
+        $this->actingAs($applicant)->post(route('applications.correspondence.store', $application), $reply)
+            ->assertRedirect(route('applications.show', $application));
+        $this->post(route('scouting-requests.correspondence.store', $scouting), $reply)
+            ->assertRedirect(route('scouting-requests.show', $scouting));
+        $this->actingAs($reviewer)->getJson($summary)->assertOk()->assertJson($both);
+
+        $this->travel(1)->minute();
+        $this->actingAs($admin)->post(route('admin.applications.review', $application), ['decision' => 'accepted'])
+            ->assertRedirect(route('admin.applications.show', $application));
+        $this->post(route('admin.scouting-requests.review', $scouting), ['decision' => 'under_review', 'note' => 'Dates checked'])
+            ->assertRedirect(route('admin.scouting-requests.show', $scouting));
+        $this->getJson($summary)->assertOk()->assertJson($none);
     }
 
     public function test_assigned_rfc_reviewer_can_open_application_from_notification_and_submit_review(): void
