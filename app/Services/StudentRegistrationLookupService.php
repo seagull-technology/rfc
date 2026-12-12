@@ -2,9 +2,12 @@
 
 namespace App\Services;
 
+use App\Models\Entity;
+use App\Models\User;
 use App\Services\Gsb\CspdPersonalInfoService;
 use App\Services\Gsb\MoheUndergraduateStudentsService;
 use Carbon\Carbon;
+use Illuminate\Contracts\Session\Session;
 use Throwable;
 
 class StudentRegistrationLookupService
@@ -15,6 +18,64 @@ class StudentRegistrationLookupService
         private readonly MoheUndergraduateStudentsService $moheUndergraduateStudentsService,
         private readonly CspdPersonalInfoService $cspdPersonalInfoService,
     ) {}
+
+    public function newDraftError(
+        User $user,
+        Entity $entity,
+        Session $session,
+        string $workflow,
+        bool $savingDraft = false,
+    ): ?string {
+        if ($user->registration_type !== 'student' && $entity->registration_type !== 'student') {
+            return null;
+        }
+
+        // Reuse a successful check only when saving the form that was opened in this session.
+        $key = 'student_draft_eligibility.'.$workflow;
+        $identity = hash('sha256', implode('|', [
+            $user->getKey(), $entity->getKey(), $user->national_id, $entity->national_id, data_get($entity->metadata, 'birth_date'),
+        ]));
+        $previous = $session->pull($key);
+        if ($savingDraft && $previous === $identity) {
+            return null;
+        }
+
+        $error = $this->newRequestError($user, $entity);
+        if (! $error && ! $savingDraft) {
+            $session->put($key, $identity);
+        }
+
+        return $error;
+    }
+
+    public function newRequestError(User $user, Entity $entity): ?string
+    {
+        if ($user->registration_type !== 'student' && $entity->registration_type !== 'student') {
+            return null;
+        }
+
+        $nationalId = trim((string) ($entity->national_id ?: $user->national_id));
+        $birthDate = $this->normalizeBirthDate((string) data_get($entity->metadata, 'birth_date'));
+        if (! preg_match('/^\d{10}$/', $nationalId) || ! $birthDate
+            || (filled($user->national_id) && $nationalId !== trim((string) $user->national_id))) {
+            return __('app.auth.student_request_identity');
+        }
+
+        $result = $this->moheUndergraduateStudentsService->lookupCurrentStudent($nationalId, $birthDate, fresh: true);
+        if (in_array($result['error'] ?? null, ['IDENTITY_MISMATCH', 'NOT_FOUND'], true)) {
+            return __('app.auth.student_request_unconfirmed');
+        }
+
+        $status = data_get($result, 'data.student_status');
+        if (! ($result['ok'] ?? false) || blank($status)) {
+            return __('app.auth.student_request_unavailable');
+        }
+        if (! $this->isCurrentlyStudying($status)) {
+            return __('app.auth.student_request_ineligible');
+        }
+
+        return null;
+    }
 
     /**
      * @return array<string, mixed>

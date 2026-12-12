@@ -13,6 +13,7 @@ use App\Models\WorkCategory;
 use App\Notifications\InboxMessageNotification;
 use App\Notifications\SubmissionInboxNotification;
 use App\Rules\SafeExternalUrl;
+use App\Services\StudentRegistrationLookupService;
 use App\Support\JordanBusinessDays;
 use App\Support\NotificationRecipients;
 use App\Support\ScoutingRequestOverview;
@@ -30,6 +31,8 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class ScoutingRequestController extends Controller
 {
+    public function __construct(private readonly StudentRegistrationLookupService $students) {}
+
     public function index(Request $request): View
     {
         [$user, $entity] = $this->applicantContext($request);
@@ -84,11 +87,15 @@ class ScoutingRequestController extends Controller
         ]);
     }
 
-    public function create(Request $request): View
+    public function create(Request $request): View|RedirectResponse
     {
         [$user, $entity] = $this->applicantContext($request);
 
         abort_unless($user->can('applications.create'), 403);
+
+        if ($error = $this->students->newDraftError($user, $entity, $request->session(), 'scouting')) {
+            return redirect()->route('scouting-requests.index')->withErrors(['student_eligibility' => $error]);
+        }
 
         $requestRecord = new ScoutingRequest([
             'project_name' => '',
@@ -142,6 +149,10 @@ class ScoutingRequestController extends Controller
         [$user, $entity] = $this->applicantContext($request);
 
         abort_unless($user->can('applications.create'), 403);
+
+        if ($error = $this->students->newDraftError($user, $entity, $request->session(), 'scouting', savingDraft: true)) {
+            return redirect()->route('scouting-requests.index')->withErrors(['student_eligibility' => $error]);
+        }
 
         $validated = $this->validatePayload($request);
 
@@ -236,6 +247,10 @@ class ScoutingRequestController extends Controller
         abort_unless($user->can('applications.submit'), 403);
 
         $record = $this->findApplicantRequest($scoutingRequest, $entity);
+
+        if ($record->status === 'draft' && ($error = $this->students->newRequestError($user, $entity))) {
+            return redirect()->route('scouting-requests.show', $record)->withErrors(['student_eligibility' => $error]);
+        }
 
         return DB::transaction(function () use ($record, $user, $entity): RedirectResponse {
             $record = $record->newQuery()

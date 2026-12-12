@@ -24,7 +24,7 @@ class MoheUndergraduateStudentsService
     /**
      * @return array<string, mixed>
      */
-    public function lookupCurrentStudent(string $nationalId, string $birthDate): array
+    public function lookupCurrentStudent(string $nationalId, string $birthDate, bool $fresh = false): array
     {
         $nationalId = preg_replace('/\D+/', '', $nationalId) ?: '';
         $birthDate = $this->inputDate($birthDate);
@@ -48,6 +48,10 @@ class MoheUndergraduateStudentsService
                 'ok' => false,
                 'error' => 'SERVICE_DISABLED',
             ];
+        }
+
+        if ($fresh) {
+            return $this->performLookup($nationalId, $birthDate);
         }
 
         return Cache::remember(

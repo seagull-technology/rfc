@@ -24,6 +24,7 @@ use App\Rules\SafeExternalUrlOrText;
 use App\Rules\SupportRequirementNotesRequired;
 use App\Services\ApprovalRoutingService;
 use App\Services\Gsb\CrewIdentityVerificationService;
+use App\Services\StudentRegistrationLookupService;
 use App\Support\ApplicantRequestOverview;
 use App\Support\JordanBusinessDays;
 use App\Support\LocationSupportRequirements;
@@ -63,6 +64,7 @@ class ApplicationController extends Controller
     public function __construct(
         private readonly ApprovalRoutingService $approvalRoutingService,
         private readonly CrewIdentityVerificationService $crewIdentityVerificationService,
+        private readonly StudentRegistrationLookupService $students,
     ) {}
 
     public function index(Request $request): View
@@ -123,10 +125,15 @@ class ApplicationController extends Controller
         ]);
     }
 
-    public function create(Request $request): View
+    public function create(Request $request): View|RedirectResponse
     {
         [$user, $entity] = $this->applicantContext($request);
         $this->ensureApplicantPermission($user, 'applications.create');
+
+        if ($error = $this->students->newDraftError($user, $entity, $request->session(), 'applications')) {
+            return redirect()->route('applications.index')->withErrors(['student_eligibility' => $error]);
+        }
+
         $lockedProducerFields = $this->lockedApplicantProducerFields($user, $entity);
 
         $application = new FilmApplication([
@@ -162,6 +169,10 @@ class ApplicationController extends Controller
     {
         [$user, $entity] = $this->applicantContext($request);
         $this->ensureApplicantPermission($user, 'applications.create');
+
+        if ($error = $this->students->newDraftError($user, $entity, $request->session(), 'applications', savingDraft: true)) {
+            return redirect()->route('applications.index')->withErrors(['student_eligibility' => $error]);
+        }
 
         $this->mergeLockedApplicantProducerFields($request, $user, $entity);
         $this->mergeProductionTermsSigner($request, $user);
@@ -428,6 +439,10 @@ class ApplicationController extends Controller
         [$user, $entity] = $this->applicantContext($request);
         $this->ensureApplicantPermission($user, 'applications.submit');
         $record = $this->findApplicantApplication($application, $entity);
+
+        if ($record->status === 'draft' && ($error = $this->students->newRequestError($user, $entity))) {
+            return redirect()->route('applications.show', $record)->withErrors(['student_eligibility' => $error]);
+        }
 
         return DB::transaction(function () use ($record, $user, $entity): RedirectResponse {
             $record = $record->newQuery()

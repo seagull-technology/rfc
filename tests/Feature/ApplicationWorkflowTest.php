@@ -39,11 +39,13 @@ use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\URL;
 use Mockery;
 use Spatie\Permission\PermissionRegistrar;
+use Tests\Concerns\ChecksStudentRequestEligibility;
 use Tests\Concerns\ChecksSubmissionDelivery;
 use Tests\TestCase;
 
 class ApplicationWorkflowTest extends TestCase
 {
+    use ChecksStudentRequestEligibility;
     use ChecksSubmissionDelivery;
     use RefreshDatabase;
 
@@ -922,6 +924,7 @@ class ApplicationWorkflowTest extends TestCase
         $this->seed(AccessControlSeeder::class);
 
         $individualsGroup = Group::query()->where('code', 'individuals')->firstOrFail();
+        $this->fakeLastSemester()->push($this->semesterRecord('منتظم'))->push($this->semesterRecord('منتظم'));
         [$user] = $this->createApplicantContext([
             'registration_type' => 'student',
             'name' => 'Student Applicant',
@@ -937,6 +940,7 @@ class ApplicationWorkflowTest extends TestCase
             'national_id' => '9988776611',
             'metadata' => [
                 'address' => 'Amman Student Address',
+                'birth_date' => '1998-10-03',
             ],
         ]);
 
@@ -6250,6 +6254,11 @@ class ApplicationWorkflowTest extends TestCase
         $this->assertSame(2, $xpath->query('//form[@id="form-wizard1"]/fieldset')->length);
         $this->assertSame(1, $xpath->query('//fieldset[@disabled and contains(@class, "legacy-annex-inline")]')->length);
         $this->assertSame(0, $xpath->query('//fieldset[contains(@class, "legacy-annex-inline")]//*[@id="WorkContentSummary"]')->length);
+    }
+
+    protected function studentRequestFixture(): array
+    {
+        return ['applications', Application::class, $this->applicationPayload()];
     }
 
     protected function createSubmissionForDeliveryTest(): array

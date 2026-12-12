@@ -11,11 +11,13 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Storage;
 use Spatie\Permission\PermissionRegistrar;
+use Tests\Concerns\ChecksStudentRequestEligibility;
 use Tests\Concerns\ChecksSubmissionDelivery;
 use Tests\TestCase;
 
 class ScoutingRequestFlowTest extends TestCase
 {
+    use ChecksStudentRequestEligibility;
     use ChecksSubmissionDelivery;
     use RefreshDatabase;
 
@@ -506,6 +508,11 @@ class ScoutingRequestFlowTest extends TestCase
     /**
      * @return array{0: User, 1: Entity}
      */
+    protected function studentRequestFixture(): array
+    {
+        return ['scouting-requests', ScoutingRequest::class, $this->scoutingPayload()];
+    }
+
     protected function createSubmissionForDeliveryTest(): array
     {
         $this->refreshApplicationWithLocale('en');
@@ -518,11 +525,11 @@ class ScoutingRequestFlowTest extends TestCase
         return [$user, $record, route('scouting-requests.submit', $record), route('scouting-requests.show', $record)];
     }
 
-    private function createApplicantContext(): array
+    private function createApplicantContext(array $userOverrides = [], array $entityOverrides = []): array
     {
         $group = Group::query()->where('code', 'organizations')->firstOrFail();
 
-        $entity = Entity::query()->create([
+        $entity = Entity::query()->create($entityOverrides + [
             'group_id' => $group->getKey(),
             'code' => 'applicant-studio',
             'name_en' => 'Applicant Studio',
@@ -534,7 +541,7 @@ class ScoutingRequestFlowTest extends TestCase
             'phone' => '065555555',
         ]);
 
-        $user = User::query()->create([
+        $user = User::query()->create($userOverrides + [
             'name' => 'Applicant User',
             'username' => 'applicant-user',
             'email' => 'applicant-user@example.com',
