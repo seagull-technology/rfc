@@ -835,6 +835,9 @@ class AdminPanelTest extends TestCase
 
         $admin = User::query()->where('email', 'superadmin@rfc.local')->firstOrFail();
         $group = Group::query()->where('code', 'organizations')->firstOrFail();
+        $summary = route('admin.notifications.summary');
+        $empty = ['applications' => 0, 'scouting_requests' => 0, 'contact_center' => 0];
+        $this->actingAs($admin)->getJson($summary)->assertOk()->assertJson($empty);
 
         $entity = Entity::query()->create([
             'group_id' => $group->getKey(),
@@ -945,9 +948,45 @@ class AdminPanelTest extends TestCase
 
         $response
             ->assertOk()
+            ->assertSee('data-sidebar-link="applications"', false)
+            ->assertSee('data-sidebar-link="scouting_requests"', false)
+            ->assertSee('data-sidebar-link="contact_center"', false)
             ->assertSee('data-sidebar-counter="applications">1<', false)
             ->assertSee('data-sidebar-counter="scouting_requests">1<', false)
             ->assertSee('data-sidebar-counter="contact_center">1<', false);
+
+        $this->getJson($summary)->assertOk()->assertJson([
+            'applications' => 1, 'scouting_requests' => 1, 'contact_center' => 1, 'unread' => 1,
+        ]);
+        $this->assertNull($admin->notifications()->sole()->read_at);
+        $reviewer = User::where('email', 'ref@ref.test')->firstOrFail();
+        $this->actingAs($reviewer)->getJson($summary)->assertOk()->assertJson([
+            'applications' => 1, 'scouting_requests' => 1, 'contact_center' => 0,
+        ]);
+
+        $restricted = User::factory()->create(['status' => 'active', 'registration_type' => 'staff']);
+        $rfc = $reviewer->primaryEntity();
+        $rfc->users()->attach($restricted, ['is_primary' => true, 'status' => 'active']);
+        app(PermissionRegistrar::class)->setPermissionsTeamId($rfc->id);
+        $restricted->givePermissionTo('access.admin-panel');
+        app(PermissionRegistrar::class)->setPermissionsTeamId(null);
+        $this->actingAs($restricted)->getJson($summary)->assertOk()->assertJson($empty);
+
+        $this->actingAs($admin)->postJson(route('notifications.read'), [], ['X-Unread-Count' => '1'])->assertOk();
+        $this->getJson($summary)->assertOk()->assertJson([
+            'applications' => 1, 'scouting_requests' => 1, 'contact_center' => 0, 'unread' => 0,
+        ]);
+        $application->update(['status' => 'approved']);
+        $scoutingRequest->update(['status' => 'needs_clarification']);
+        $this->getJson($summary)->assertOk()->assertJson($empty);
+
+        // Older records can carry a review note without any status history.
+        $application->statusHistory()->delete();
+        $application->documents()->delete();
+        $application->update(['status' => 'submitted', 'submitted_at' => $application->reviewed_at]);
+        $this->getJson($summary)->assertOk()->assertJsonPath('applications', 1);
+        $application->update(['review_note' => null]);
+        $this->getJson($summary)->assertOk()->assertJson($empty);
     }
 
     public function test_assigned_rfc_reviewer_can_open_application_from_notification_and_submit_review(): void

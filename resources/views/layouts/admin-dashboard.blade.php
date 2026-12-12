@@ -165,7 +165,7 @@
                     @endcan
                     @can('entities.view')
                         <li class="nav-item">
-                            <a class="nav-link {{ request()->routeIs('admin.entities.*') ? 'active' : '' }}" href="{{ route('admin.entities.index') }}" data-registration-link>
+                            <a class="nav-link {{ request()->routeIs('admin.entities.*') ? 'active' : '' }}" href="{{ route('admin.entities.index') }}" data-sidebar-link="registrations">
                                 <i class="icon"><i class="ph ph-users-three fs-4"></i></i>
                                 <span class="item-name">{{ __('app.admin.navigation.entities') }}</span>
                                 @if (($layoutSidebarCounters['registrations'] ?? 0) > 0)
@@ -184,7 +184,7 @@
                     @endcan
                     @can('applications.view.all')
                         <li class="nav-item">
-                            <a class="nav-link {{ request()->routeIs('admin.applications.*') ? 'active' : '' }}" href="{{ route('admin.applications.index') }}">
+                            <a class="nav-link {{ request()->routeIs('admin.applications.*') ? 'active' : '' }}" href="{{ route('admin.applications.index') }}" data-sidebar-link="applications">
                                 <i class="icon"><i class="ph ph-film-strip fs-4"></i></i>
                                 <span class="item-name">{{ __('app.admin.navigation.applications') }}</span>
                                 @if ($layoutSidebarCounters['applications'] > 0)
@@ -193,7 +193,7 @@
                             </a>
                         </li>
                         <li class="nav-item">
-                            <a class="nav-link {{ request()->routeIs('admin.scouting-requests.*') ? 'active' : '' }}" href="{{ route('admin.scouting-requests.index') }}">
+                            <a class="nav-link {{ request()->routeIs('admin.scouting-requests.*') ? 'active' : '' }}" href="{{ route('admin.scouting-requests.index') }}" data-sidebar-link="scouting_requests">
                                 <i class="icon"><i class="ph ph-map-pin fs-4"></i></i>
                                 <span class="item-name">{{ __('app.admin.navigation.scouting_requests') }}</span>
                                 @if ($layoutSidebarCounters['scouting_requests'] > 0)
@@ -202,7 +202,7 @@
                             </a>
                         </li>
                         <li class="nav-item">
-                            <a class="nav-link {{ request()->routeIs('admin.contact-center.*') ? 'active' : '' }}" href="{{ route('admin.contact-center.index') }}">
+                            <a class="nav-link {{ request()->routeIs('admin.contact-center.*') ? 'active' : '' }}" href="{{ route('admin.contact-center.index') }}" data-sidebar-link="contact_center">
                                 <i class="icon"><i class="ph ph-headset fs-4"></i></i>
                                 <span class="item-name">{{ __('app.admin.navigation.contact_center') }}</span>
                                 @if ($layoutSidebarCounters['contact_center'] > 0)

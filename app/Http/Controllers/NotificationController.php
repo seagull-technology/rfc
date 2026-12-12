@@ -31,7 +31,7 @@ class NotificationController extends Controller
         return response()->json([
             'viewer' => $user->getKey().':'.$entity->getKey(),
             'unread' => $user->unreadNotifications()->count(),
-            'registrations' => AdminSidebarCounters::pendingRegistrations($user),
+            ...AdminSidebarCounters::forUser($user),
             'items' => view('layouts.partials.admin-notification-items', [
                 'layoutNotificationItems' => $user->notifications()->latest()->orderByDesc('id')->limit(5)->get(),
             ])->render(),

@@ -5,7 +5,7 @@
 
         const badge = bell.querySelector('[data-notification-count]');
         const list = bell.closest('.dropdown').querySelector('.all-notification');
-        const entities = document.querySelector('[data-registration-link]');
+        const sidebarLinks = document.querySelectorAll('[data-sidebar-link]');
         const interval = 15000;
         let timer, current, lastItems;
         let delay = interval;
@@ -17,27 +17,33 @@
             badge.classList.toggle('d-none', !count);
         }
 
-        function setPending(count) {
-            if (!entities) return;
-            let pill = entities.querySelector('[data-sidebar-counter]');
-            if (!count) {
-                pill?.remove();
-                return;
-            }
-            if (!pill) {
-                pill = document.createElement('span');
-                pill.className = 'badge bg-danger rounded-pill admin-sidebar-counter';
-                pill.dataset.sidebarCounter = 'registrations';
+        function updateSidebar(counts) {
+            sidebarLinks.forEach(link => {
+                const key = link.dataset.sidebarLink;
+                const count = counts[key];
+                if (!Number.isInteger(count)) return;
+
+                let pill = link.querySelector('[data-sidebar-counter]');
+                if (!count) {
+                    pill?.remove();
+                    return;
+                }
+                if (!pill) {
+                    pill = document.createElement('span');
+                    const color = ['applications', 'scouting_requests'].includes(key) ? 'primary' : 'danger';
+                    pill.className = 'badge bg-' + color + ' rounded-pill admin-sidebar-counter';
+                    pill.dataset.sidebarCounter = key;
+                    link.append(pill);
+                }
                 pill.setAttribute('aria-live', 'polite');
-                entities.append(pill);
-            }
-            pill.textContent = String(count);
+                if (pill.textContent !== String(count)) pill.textContent = String(count);
+            });
         }
 
         function stop() {
             stopped = true;
             setUnread(0);
-            setPending(0);
+            sidebarLinks.forEach(link => link.querySelector('[data-sidebar-counter]')?.remove());
             list.replaceChildren();
         }
 
@@ -66,7 +72,7 @@
                 if (current !== request) return;
                 if (data.viewer !== bell.dataset.viewer) return stop();
 
-                setPending(data.registrations);
+                updateSidebar(data);
                 setUnread(data.unread);
                 if (data.items !== lastItems) {
                     // The server renders the same escaped Blade partial as the initial page.
@@ -93,7 +99,10 @@
                     return;
                 }
                 if (!result.ok) throw new Error();
-                setUnread((await result.json()).unread_count);
+                const remaining = (await result.json()).unread_count;
+                setUnread(remaining);
+                if (remaining === 0) updateSidebar({ contact_center: 0 });
+                else delay = 0;
             } catch {
                 // Retain the last good state during a short outage.
                 if (current === request) delay = Math.min(Math.max(delay, interval) * 2, 60000);
