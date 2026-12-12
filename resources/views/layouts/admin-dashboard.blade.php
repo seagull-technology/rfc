@@ -3,7 +3,7 @@
     $isSupport = request()->attributes->get('rfc_support', false);
     $adminHome = route($isSupport ? 'rfc.staff.index' : 'admin.dashboard');
     $layoutNotificationCount = $currentAdmin?->unreadNotifications()->count() ?? 0;
-    $layoutNotificationItems = $notificationItems ?? ($currentAdmin?->notifications()->latest()->take(5)->get() ?? collect());
+    $layoutNotificationItems = $notificationItems ?? ($currentAdmin?->notifications()->latest()->orderByDesc('id')->take(5)->get() ?? collect());
     $currentAdminEntity = $currentAdmin?->primaryEntity();
     $adminAvailableEntities = $currentAdmin?->availableEntities() ?? collect();
     $layoutProfileEntityName = $profileEntityName ?? $currentAdmin?->primaryEntity()?->displayName() ?? __('app.dashboard.no_entity');
@@ -165,7 +165,7 @@
                     @endcan
                     @can('entities.view')
                         <li class="nav-item">
-                            <a class="nav-link {{ request()->routeIs('admin.entities.*') ? 'active' : '' }}" href="{{ route('admin.entities.index') }}">
+                            <a class="nav-link {{ request()->routeIs('admin.entities.*') ? 'active' : '' }}" href="{{ route('admin.entities.index') }}" data-registration-link>
                                 <i class="icon"><i class="ph ph-users-three fs-4"></i></i>
                                 <span class="item-name">{{ __('app.admin.navigation.entities') }}</span>
                                 @if (($layoutSidebarCounters['registrations'] ?? 0) > 0)
@@ -345,11 +345,14 @@
                             </li>
                             @unless ($isSupport)
                             <li class="nav-item dropdown">
-                                <a href="#" class="nav-link position-relative" id="notification-drop" data-bs-toggle="dropdown" data-notification-trigger>
+                                <a href="#" class="nav-link position-relative" id="notification-drop" data-bs-toggle="dropdown" data-notification-trigger
+                                   aria-label="{{ __('app.admin.dashboard.notifications_title') }}"
+                                   data-summary-url="{{ route('admin.notifications.summary') }}"
+                                   data-read-url="{{ route('notifications.read') }}"
+                                   data-viewer="{{ $currentAdmin->getKey() }}:{{ $currentAdminEntity?->getKey() }}">
                                     <i class="ph-fill ph-bell fs-4 align-middle"></i>
-                                    @if ($layoutNotificationCount > 0)
-                                        <span class="badge bg-danger rounded-pill position-absolute top-0 start-100 translate-middle" style="font-size:.65rem;" data-notification-count>{{ $layoutNotificationCount > 99 ? '99+' : $layoutNotificationCount }}</span>
-                                    @endif
+                                    <span class="badge bg-danger rounded-pill position-absolute top-0 start-100 translate-middle {{ $layoutNotificationCount ? '' : 'd-none' }}"
+                                          style="font-size:.65rem;" aria-live="polite" data-notification-count>{{ $layoutNotificationCount > 99 ? '99+' : $layoutNotificationCount }}</span>
                                 </a>
                                 <ul class="p-0 sub-drop dropdown-menu dropdown-menu-end" aria-labelledby="notification-drop">
                                     <li class="p-0">
@@ -359,31 +362,7 @@
                                             </div>
                                         </div>
                                         <div class="p-0 card-body all-notification">
-                                            @forelse ($layoutNotificationItems as $notification)
-                                                @php($notificationView = \App\Support\NotificationPresenter::present($notification))
-                                                <a href="{{ $notificationView['url'] }}" class="iq-sub-card text-start admin-notification-item">
-                                                    <div class="d-flex align-items-center">
-                                                        <img class="p-1 avatar-40 rounded-pill bg-primary-subtle" src="{{ asset('images/logo.svg') }}" alt="img" loading="lazy">
-                                                        <div class="w-100 ms-3">
-                                                            <h6 class="mb-0">{{ $notificationView['title'] }}</h6>
-                                                            @if ($notificationView['highlight_active'])
-                                                                <div class="notification-meta">
-                                                                    <span class="badge bg-{{ $notificationView['highlight_class'] }}">{{ $notificationView['highlight_title'] }}</span>
-                                                                    @if ($notificationView['highlight_summary'])
-                                                                        <span class="small text-muted">{{ $notificationView['highlight_summary'] }}</span>
-                                                                    @endif
-                                                                </div>
-                                                            @endif
-                                                            <div class="d-flex justify-content-between align-items-center">
-                                                                <p class="mb-0">{{ $notificationView['body'] }}</p>
-                                                            </div>
-                                                            <div><small class="float-end font-size-12">{{ $notification->created_at?->diffForHumans() }}</small></div>
-                                                        </div>
-                                                    </div>
-                                                </a>
-                                            @empty
-                                                <div class="p-3 text-muted">{{ __('app.admin.dashboard.notifications_empty') }}</div>
-                                            @endforelse
+                                            @include('layouts.partials.admin-notification-items')
                                         </div>
                                         <div class="border-top p-2 text-center">
                                             <a href="{{ route('notifications.index') }}" class="btn btn-link text-decoration-none fw-semibold" data-see-all-notifications>
@@ -561,7 +540,9 @@
         });
     </script>
     @include('layouts.partials.form-submit-state')
-    @include('layouts.partials.notification-read-state')
+    @unless ($isSupport)
+        @include('layouts.partials.admin-notification-live')
+    @endunless
     @stack('scripts')
 </body>
 </html>

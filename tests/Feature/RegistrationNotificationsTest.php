@@ -22,6 +22,46 @@ class RegistrationNotificationsTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_live_summary_tracks_another_managers_review_without_reading_the_bell(): void
+    {
+        $first = $this->setupManager();
+        $second = $this->staff($first->primaryEntity(), 'rfc_admin');
+        $url = route('admin.notifications.summary');
+        $this->getJson($url)->assertUnauthorized();
+        $entity = $this->submitRegistration();
+        $firstAlert = $first->unreadNotifications()->sole();
+        $secondAlert = $second->unreadNotifications()->sole();
+
+        $summary = $this->actingAs($first)->getJson($url)
+            ->assertOk()
+            ->assertCookieMissing(config('session.cookie'))
+            ->assertJsonPath('viewer', $first->id.':'.$first->primaryEntity()->id)
+            ->assertJsonPath('unread', 1)
+            ->assertJsonPath('registrations', 1);
+        $this->assertTrue($summary->headers->hasCacheControlDirective('no-store'));
+        $this->assertStringContainsString(route('notifications.redirect', $firstAlert), $summary->json('items'));
+        $this->assertStringNotContainsString($secondAlert->id, $summary->json('items'));
+        $this->assertNull($firstAlert->fresh()->read_at);
+
+        $this->actingAs($second)->post(route('admin.entities.review', $entity), ['decision' => 'approve'])
+            ->assertRedirect(route('admin.entities.show', $entity));
+        $this->actingAs($first)->getJson($url)->assertOk()
+            ->assertJsonPath('unread', 1)
+            ->assertJsonPath('registrations', 0);
+    }
+
+    public function test_live_registration_count_is_only_available_to_eligible_reviewers(): void
+    {
+        $manager = $this->setupManager();
+        $support = $this->staff($manager->primaryEntity(), 'rfc_it_support');
+        $this->submitRegistration();
+        $url = route('admin.notifications.summary');
+        $this->actingAs($support)->getJson($url)->assertForbidden();
+        $this->actingAs(User::where('email', 'superadmin@rfc.local')->firstOrFail())->getJson($url)
+            ->assertOk()->assertJsonPath('registrations', 0)->assertJsonPath('unread', 0);
+        $this->actingAs(User::where('email', 'applicant@example.test')->firstOrFail())->getJson($url)->assertForbidden();
+    }
+
     public function test_default_configuration_keeps_the_bell_and_pending_pill_without_queuing_email(): void
     {
         $manager = $this->setupManager();

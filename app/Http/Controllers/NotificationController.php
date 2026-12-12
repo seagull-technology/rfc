@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\User;
+use App\Support\AdminSidebarCounters;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
@@ -21,18 +22,43 @@ class NotificationController extends Controller
         ]);
     }
 
+    public function summary(Request $request): JsonResponse
+    {
+        $user = $request->user();
+        $entity = $user->primaryEntity();
+        abort_unless($user->isOperationallyActive() && $entity?->isOperationallyActive(), 403);
+
+        return response()->json([
+            'viewer' => $user->getKey().':'.$entity->getKey(),
+            'unread' => $user->unreadNotifications()->count(),
+            'registrations' => AdminSidebarCounters::pendingRegistrations($user),
+            'items' => view('layouts.partials.admin-notification-items', [
+                'layoutNotificationItems' => $user->notifications()->latest()->orderByDesc('id')->limit(5)->get(),
+            ])->render(),
+        ]);
+    }
+
     public function markAllAsRead(Request $request): JsonResponse
     {
         /** @var User $user */
         $user = $request->user();
         $unreadNotifications = $user->unreadNotifications();
-        $markedRead = $unreadNotifications->count();
+        if ($request->hasHeader('X-Unread-Count')) {
+            // Do not clear an alert that arrived while the dropdown was opening.
+            $ids = $unreadNotifications->pluck('id');
+            if ((string) $ids->count() !== $request->header('X-Unread-Count')) {
+                return response()->json(['unread_count' => $ids->count(), 'marked_read' => 0], 409);
+            }
 
-        $unreadNotifications->update(['read_at' => now()]);
+            $markedRead = $ids->chunk(500)->sum(fn ($chunk) => $user->unreadNotifications()
+                ->whereIn('id', $chunk)->update(['read_at' => now()]));
+        } else {
+            $markedRead = $unreadNotifications->update(['read_at' => now()]);
+        }
 
         return response()->json([
             'marked_read' => $markedRead,
-            'unread_count' => 0,
+            'unread_count' => $user->unreadNotifications()->count(),
         ]);
     }
 

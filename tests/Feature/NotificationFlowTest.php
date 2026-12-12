@@ -12,6 +12,27 @@ class NotificationFlowTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_polling_returns_five_escaped_items_and_opening_an_outdated_menu_does_not_read_new_alerts(): void
+    {
+        $this->refreshApplicationWithLocale('en');
+        $this->seed(AccessControlSeeder::class);
+        $admin = User::where('email', 'superadmin@rfc.local')->firstOrFail();
+        $this->createUnreadNotifications($admin, 6);
+        $alert = $admin->notifications()->latest()->firstOrFail();
+        $alert->update(['data' => ['title' => '<b>News</b>', 'body' => 'A & B']]);
+        $summary = $this->actingAs($admin)->getJson(route('admin.notifications.summary'))
+            ->assertOk()->assertJsonPath('unread', 6);
+        $this->assertSame(5, substr_count($summary->json('items'), 'admin-notification-item'));
+        $this->assertStringContainsString('&lt;b&gt;News&lt;/b&gt;', $summary->json('items'));
+        $this->assertStringContainsString('A &amp; B', $summary->json('items'));
+        $this->createUnreadNotifications($admin, 1);
+        $this->postJson(route('notifications.read'), [], ['X-Unread-Count' => '6'])
+            ->assertConflict()->assertJson(['marked_read' => 0, 'unread_count' => 7]);
+        $this->postJson(route('notifications.read'), [], ['X-Unread-Count' => '7'])
+            ->assertOk()->assertJson(['marked_read' => 7, 'unread_count' => 0]);
+        $this->getJson(route('admin.notifications.summary'))->assertOk()->assertJsonPath('unread', 0);
+    }
+
     public function test_notification_badge_is_dynamic_dropdown_is_limited_and_all_notifications_are_available(): void
     {
         $this->refreshApplicationWithLocale('en');

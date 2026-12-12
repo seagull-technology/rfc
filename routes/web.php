@@ -238,6 +238,8 @@ Route::group([
             ->middleware('permission:access.admin-panel')
             ->group(function (): void {
                 Route::get('/', AdminDashboardController::class)->name('dashboard');
+                Route::get('/notifications/summary', [NotificationController::class, 'summary'])
+                    ->name('notifications.summary');
                 Route::get('/reports/export', [AdminDashboardController::class, 'export'])
                     ->middleware('permission:reports.export')
                     ->name('reports.export');

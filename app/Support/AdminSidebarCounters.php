@@ -27,13 +27,7 @@ class AdminSidebarCounters
         $ttl = now()->addSeconds((int) config('cache.sidebar_ttl', 30));
 
         return [
-            'registrations' => $user->primaryEntity()?->code === 'rfc-jordan'
-                && NotificationRecipients::registrationReviewers($user->getKey())->isNotEmpty()
-                    ? Entity::query()
-                        ->where('status', 'pending_review')
-                        ->whereIn('registration_type', ['student', 'company', 'ngo', 'school'])
-                        ->count()
-                    : 0,
+            'registrations' => self::pendingRegistrations($user),
             'applications' => Cache::remember(
                 'admin-sidebar:application-responses:v1',
                 $ttl,
@@ -52,6 +46,19 @@ class AdminSidebarCounters
                     ->count(),
             ),
         ];
+    }
+
+    public static function pendingRegistrations(User $user): int
+    {
+        if ($user->primaryEntity()?->code !== 'rfc-jordan'
+            || NotificationRecipients::registrationReviewers($user->getKey())->isEmpty()) {
+            return 0;
+        }
+
+        return Entity::query()
+            ->where('status', 'pending_review')
+            ->whereIn('registration_type', ['student', 'company', 'ngo', 'school'])
+            ->count();
     }
 
     private static function applicationResponseCount(): int

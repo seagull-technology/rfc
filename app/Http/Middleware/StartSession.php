@@ -23,6 +23,13 @@ class StartSession extends FrameworkStartSession
 
     protected function handleStatefulRequest(Request $request, $session, Closure $next)
     {
+        // Background reads must not extend an idle login or overwrite a concurrent form submission.
+        if ($request->routeIs('admin.notifications.summary')) {
+            $request->setLaravelSession($this->startSession($request, $session));
+
+            return $next($request);
+        }
+
         return parent::handleStatefulRequest($request, $session, function (Request $request) use ($next): Response {
             $response = $next($request);
             $request->attributes->set(self::NAVIGATION_RESPONSE, $this->isNavigationResponse($request, $response));
