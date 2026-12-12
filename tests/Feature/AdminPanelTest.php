@@ -828,7 +828,7 @@ class AdminPanelTest extends TestCase
             ->assertDontSee(route('admin.reports.export'), false);
     }
 
-    public function test_admin_sidebar_shows_live_response_and_inbox_counters(): void
+    public function test_admin_sidebar_counts_new_requests_and_applicant_replies_once_alongside_inbox_messages(): void
     {
         $this->refreshApplicationWithLocale('en');
         $this->seed(AccessControlSeeder::class);
@@ -936,6 +936,18 @@ class AdminPanelTest extends TestCase
             'message' => 'Sharing the updated scouting schedule.',
         ]);
 
+        $newRequests = collect([$application, $scoutingRequest])->map(function ($request) {
+            $new = $request->replicate()->fill([
+                'code' => $request->code.'-NEW',
+                'review_note' => null,
+                'reviewed_at' => null,
+                'submitted_at' => now(),
+            ]);
+            $new->save();
+
+            return $new;
+        });
+
         $admin->notify(new InboxMessageNotification(
             typeKey: 'application_correspondence',
             title: 'Counter inbox message',
@@ -951,10 +963,17 @@ class AdminPanelTest extends TestCase
             ->assertSee('data-sidebar-link="applications"', false)
             ->assertSee('data-sidebar-link="scouting_requests"', false)
             ->assertSee('data-sidebar-link="contact_center"', false)
-            ->assertSee('data-sidebar-counter="applications">1<', false)
-            ->assertSee('data-sidebar-counter="scouting_requests">1<', false)
+            ->assertSee('data-sidebar-counter="applications">2<', false)
+            ->assertSee('data-sidebar-counter="scouting_requests">2<', false)
             ->assertSee('data-sidebar-counter="contact_center">1<', false);
 
+        // Each queue has one new request and one submitted request with an applicant response.
+        $this->getJson($summary)->assertOk()->assertJson([
+            'applications' => 2, 'scouting_requests' => 2, 'contact_center' => 1, 'unread' => 1,
+        ]);
+        $newRequests->each->update(['status' => 'under_review']);
+        $application->update(['status' => 'under_review']);
+        $scoutingRequest->update(['status' => 'under_review']);
         $this->getJson($summary)->assertOk()->assertJson([
             'applications' => 1, 'scouting_requests' => 1, 'contact_center' => 1, 'unread' => 1,
         ]);
@@ -983,7 +1002,7 @@ class AdminPanelTest extends TestCase
         // Older records can carry a review note without any status history.
         $application->statusHistory()->delete();
         $application->documents()->delete();
-        $application->update(['status' => 'submitted', 'submitted_at' => $application->reviewed_at]);
+        $application->update(['status' => 'under_review', 'submitted_at' => $application->reviewed_at]);
         $this->getJson($summary)->assertOk()->assertJsonPath('applications', 1);
         $application->update(['review_note' => null]);
         $this->getJson($summary)->assertOk()->assertJson($empty);

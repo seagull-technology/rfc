@@ -20,8 +20,8 @@ class AdminSidebarCounters
 
         return [
             'registrations' => $user ? self::pendingRegistrations($user) : 0,
-            'applications' => $canViewRequests ? self::responseCount(FilmApplication::query()) : 0,
-            'scouting_requests' => $canViewRequests ? self::responseCount(ScoutingRequest::query()) : 0,
+            'applications' => $canViewRequests ? self::requestCount(FilmApplication::query()) : 0,
+            'scouting_requests' => $canViewRequests ? self::requestCount(ScoutingRequest::query()) : 0,
             'contact_center' => $canViewRequests
                 ? $user->unreadNotifications()
                     ->whereIn('data->type_key', NotificationPresenter::inboxTypeKeys())
@@ -44,11 +44,11 @@ class AdminSidebarCounters
     }
 
     /** @param Builder<FilmApplication>|Builder<ScoutingRequest> $records */
-    private static function responseCount(Builder $records): int
+    private static function requestCount(Builder $records): int
     {
-        // Match AdminApplicantResponseState without loading models or querying each request on every poll.
+        // Keep one row per request even when a clarification reply also put it back in intake.
         $hasDocuments = $records->getModel() instanceof FilmApplication;
-        $records->select('submitted_at')
+        $records->select('status', 'submitted_at')
             ->selectRaw("CASE WHEN TRIM(review_note) <> '' THEN reviewed_at END AS review_note_at")
             ->whereNotIn('status', ['draft', 'needs_clarification', 'approved', 'rejected'])
             ->withMax([
@@ -65,8 +65,9 @@ class AdminSidebarCounters
         // Older requests may have a review note without a clarification history entry.
         $clarification = DB::raw('COALESCE(last_clarification_at, review_note_at)');
 
-        return DB::query()->fromSub($records, 'responses')
-            ->whereColumn('submitted_at', '>=', $clarification)
+        return DB::query()->fromSub($records, 'requests')
+            ->where('status', 'submitted')
+            ->orWhereColumn('submitted_at', '>=', $clarification)
             ->orWhereColumn('last_applicant_correspondence_at', '>=', $clarification)
             ->when($hasDocuments, fn ($query) => $query->orWhereColumn('last_applicant_document_at', '>=', $clarification))
             ->count();
