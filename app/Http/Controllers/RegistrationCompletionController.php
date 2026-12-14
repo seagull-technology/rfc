@@ -54,6 +54,11 @@ class RegistrationCompletionController extends Controller
     {
         $user = $this->primaryOwner($entity);
 
+        // Students cannot sign in while pending. Their signed link only displays the review note.
+        if ($user && $entity->registration_type === 'student' && in_array($entity->status, ['needs_completion', 'rejected'], true)) {
+            return view('auth.complete-registration', ['entity' => $entity, 'registrationType' => 'student']);
+        }
+
         abort_unless($user && $this->canCompleteViaSignedLink($entity), 404);
 
         return view('auth.complete-registration', [

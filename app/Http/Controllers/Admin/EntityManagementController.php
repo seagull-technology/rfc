@@ -485,6 +485,7 @@ class EntityManagementController extends Controller
         $validated = $request->validate([
             'decision' => ['required', Rule::in(['approve', 'reject', 'needs_completion'])],
             'note' => ['nullable', 'string', 'max:2000'],
+            'review_version' => ['sometimes', 'string', 'size:64'],
         ]);
 
         $status = match ($validated['decision']) {
@@ -499,10 +500,15 @@ class EntityManagementController extends Controller
                 ->lockForUpdate()
                 ->findOrFail($entity);
 
-            if (! $record->isRegistrationReviewable()) {
+            if (! $record->isRegistrationReviewable() || (isset($validated['review_version'])
+                && ! hash_equals($record->registrationReviewVersion(), $validated['review_version']))) {
                 throw ValidationException::withMessages([
                     'decision' => __('app.admin.entities.registration_review_already_resolved'),
                 ]);
+            }
+
+            if ($validated['decision'] !== 'approve') {
+                $this->requireApplicantNote($validated['note'] ?? null, rejectPlaceholder: true);
             }
 
             $metadata = $record->metadata ?? [];
@@ -518,17 +524,9 @@ class EntityManagementController extends Controller
                 'reviewed_at' => now()->toDateTimeString(),
                 'reviewed_by_user_id' => $request->user()?->getKey(),
             ], static fn ($value) => $value !== null && $value !== '');
-            $history = collect((array) ($metadata['review_history'] ?? []))
-                ->push($reviewEntry)
-                ->values()
-                ->all();
-
-            $metadata['review'] = $reviewEntry;
-            $metadata['review_history'] = $history;
-
             $record->forceFill([
                 'status' => $status,
-                'metadata' => $metadata,
+                'metadata' => $this->appendReview($metadata, $reviewEntry),
             ])->save();
 
             foreach ($record->users()->lockForUpdate()->get() as $user) {
@@ -560,6 +558,69 @@ class EntityManagementController extends Controller
         return redirect()
             ->route('admin.entities.show', $entity)
             ->with('status', __('app.admin.entities.review_saved'));
+    }
+
+    public function updateCompletionNote(Request $request, string $entity): RedirectResponse
+    {
+        $input = $request->validate([
+            'note' => ['required', 'string', 'max:2000'],
+            'review_version' => ['required', 'string', 'size:64'],
+            'decision' => ['prohibited'],
+            'status' => ['prohibited'],
+        ], ['note.required' => __('app.admin.entities.note_required')]);
+        $this->requireApplicantNote($input['note']);
+
+        DB::transaction(function () use ($entity, $request, $input): void {
+            $record = Entity::query()->lockForUpdate()->findOrFail($entity);
+            if (! $record->canUpdateCompletionNote()
+                || ! hash_equals($record->registrationReviewVersion(), $input['review_version'])) {
+                throw ValidationException::withMessages(['review_version' => __('app.admin.entities.stale_completion')]);
+            }
+
+            $owners = $record->users()->wherePivot('is_primary', true)->wherePivot('status', 'active')
+                ->lockForUpdate()->get();
+            if ($owners->count() !== 1) {
+                throw ValidationException::withMessages(['note' => __('app.admin.entities.missing_owner')]);
+            }
+
+            $entry = [
+                'decision' => 'needs_completion',
+                'event' => 'completion_reminder',
+                'note' => $input['note'],
+                'reviewed_at' => now()->toDateTimeString(),
+                'reviewed_by_user_id' => $request->user()->getKey(),
+            ];
+            $record->forceFill(['metadata' => $this->appendReview($record->metadata ?? [], $entry)])->save();
+            $owners->first()->notify(new RegistrationCompletionRequestedNotification(
+                entity: $record, decision: 'needs_completion', note: $input['note'],
+            ));
+        });
+
+        return redirect()->route('admin.entities.show', $entity)
+            ->with('status', __('app.admin.entities.completion_queued'));
+    }
+
+    private function requireApplicantNote(?string $note, bool $rejectPlaceholder = false): void
+    {
+        // Reject empty text and hidden placeholders from pre-deployment queue forms.
+        if (! preg_match('/[^\s\p{Cf}]/u', $note ?? '') || ($rejectPlaceholder && in_array(trim($note), [
+            __('app.admin.entities.default_completion_note'), __('app.admin.entities.default_rejection_note'),
+        ], true))) {
+            throw ValidationException::withMessages(['note' => __('app.admin.entities.note_required')]);
+        }
+    }
+
+    private function appendReview(array $metadata, array $entry): array
+    {
+        $history = array_values((array) ($metadata['review_history'] ?? []));
+        if (! $history && ! empty($metadata['review'])) {
+            $history[] = $metadata['review'];
+        }
+        $history[] = $entry;
+        $metadata['review_history'] = $history;
+        $metadata['review'] = $entry;
+
+        return $metadata;
     }
 
     public function reviewProfileChangeRequest(Request $request, string $entity, string $requestKey): RedirectResponse

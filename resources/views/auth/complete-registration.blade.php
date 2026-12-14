@@ -19,15 +19,21 @@
                                     @include('auth.partials.alerts')
 
                                     <div class="registration-header">
-                                        <h1 class="registration-title">{{ __('app.dashboard.complete_registration_title') }}</h1>
-                                        <p class="registration-subtitle">{{ __('app.dashboard.complete_registration_intro') }}</p>
+                                        @if ($registrationType === 'student')
+                                            <h1 class="registration-title">{{ __('app.dashboard.registration_status_title') }}</h1>
+                                            <p class="registration-subtitle">{{ $entity->localizedStatus() }}</p>
+                                        @else
+                                            <h1 class="registration-title">{{ __('app.dashboard.complete_registration_title') }}</h1>
+                                            <p class="registration-subtitle">{{ __('app.dashboard.complete_registration_intro') }}</p>
+                                        @endif
                                     </div>
 
                                     <div class="alert alert-warning registration-alert mb-4">
                                         <strong>{{ __('app.dashboard.review_notes') }}</strong>
-                                        <div class="mt-2">{{ data_get($entity->metadata, 'review.note', __('app.dashboard.no_review_notes')) }}</div>
+                                        <div class="mt-2 text-break">{!! nl2br(e(data_get($entity->metadata, 'review.note', __('app.dashboard.no_review_notes')))) !!}</div>
                                     </div>
 
+                                    @if ($registrationType !== 'student')
                                     <form class="registration-form-panel" method="POST" action="{{ $isSignedLinkFlow ? request()->fullUrl() : route('registration.completion.update') }}" enctype="multipart/form-data">
                                         @csrf
 
@@ -123,6 +129,7 @@
                                             <a href="{{ $isSignedLinkFlow ? route('login') : route('dashboard') }}" class="btn btn-outline-secondary">{{ $isSignedLinkFlow ? __('app.dashboard.back_to_login') : __('app.dashboard.back_to_status') }}</a>
                                         </div>
                                     </form>
+                                    @endif
                                 </div>
                             </div>
                         </div>

@@ -77,7 +77,10 @@ class RegistrationCompletionRequestedNotification extends Notification implement
 
     public function toSms(object $notifiable): string
     {
-        return Str::limit($this->auditTitle($notifiable).' - '.$this->auditBody($notifiable).' '.$this->signedUrl(), 480, '');
+        $url = $this->signedUrl();
+        $summary = $this->auditTitle($notifiable).' - '.$this->auditBody($notifiable);
+
+        return Str::limit($summary, max(0, 479 - mb_strwidth($url)), '').' '.$url;
     }
 
     public function auditTypeKey(object $notifiable): string

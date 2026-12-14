@@ -322,8 +322,8 @@
                 </div>
                 <div class="card-body">
                     <div class="d-flex gap-2 flex-wrap">
-                        @if ($primaryEntity && $primaryEntity->isRegistrationReviewable() && ! $primaryEntity->trashed())
-                            <a class="btn btn-outline-primary" href="{{ route('admin.entities.show', $primaryEntity->getKey()) }}">{{ __('app.admin.users.open_registration_action') }}</a>
+                        @if ($primaryEntity && ($primaryEntity->isRegistrationReviewable() || $primaryEntity->canUpdateCompletionNote()) && auth()->user()->can('entities.view'))
+                            <a class="btn btn-outline-primary" href="{{ route('admin.entities.show', $primaryEntity->getKey()) }}#registration-review">{{ __('app.admin.users.open_registration_action') }}</a>
                         @endif
                         @if ($user->trashed())
                             <form method="POST" action="{{ route('admin.users.restore', $user->getKey()) }}">

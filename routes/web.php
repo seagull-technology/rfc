@@ -537,6 +537,9 @@ Route::group([
                 Route::post('/entities/{entity}/review', [EntityManagementController::class, 'review'])
                     ->middleware('permission:entities.manage')
                     ->name('entities.review');
+                Route::post('/entities/{entity}/completion-note', [EntityManagementController::class, 'updateCompletionNote'])
+                    ->middleware(['permission:entities.manage', 'throttle:content-submission'])
+                    ->name('entities.completion-note');
                 Route::post('/entities/{entity}/profile-change-requests/{requestKey}', [EntityManagementController::class, 'reviewProfileChangeRequest'])
                     ->middleware('permission:entities.manage')
                     ->name('entities.profile-change-requests.review');

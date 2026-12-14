@@ -212,26 +212,12 @@
                                             </td>
                                             <td>
                                                 <div class="d-flex gap-2 flex-wrap">
-                                                    <a class="btn btn-sm btn-outline-primary" href="{{ route('admin.entities.show', $reviewEntity->getKey()) }}">{{ __('app.admin.dashboard.table_action') }}</a>
-                                                    @if (data_get($reviewEntity->metadata, 'company_name_source') !== 'applicant')
-                                                        <form method="POST" action="{{ route('admin.entities.review', $reviewEntity->getKey()) }}">
-                                                            @csrf
-                                                            <input type="hidden" name="decision" value="approve">
-                                                            <button class="btn btn-sm btn-outline-success" type="submit">{{ __('app.admin.entities.quick_approve_action') }}</button>
-                                                        </form>
-                                                    @endif
-                                                    <form method="POST" action="{{ route('admin.entities.review', $reviewEntity->getKey()) }}">
-                                                        @csrf
-                                                        <input type="hidden" name="decision" value="needs_completion">
-                                                        <input type="hidden" name="note" value="{{ __('app.admin.entities.default_completion_note') }}">
-                                                        <button class="btn btn-sm btn-outline-warning" type="submit">{{ __('app.admin.entities.quick_needs_completion_action') }}</button>
-                                                    </form>
-                                                    <form method="POST" action="{{ route('admin.entities.review', $reviewEntity->getKey()) }}">
-                                                        @csrf
-                                                        <input type="hidden" name="decision" value="reject">
-                                                        <input type="hidden" name="note" value="{{ __('app.admin.entities.default_rejection_note') }}">
-                                                        <button class="btn btn-sm btn-outline-danger" type="submit">{{ __('app.admin.entities.quick_reject_action') }}</button>
-                                                    </form>
+                                                    <a class="btn btn-sm btn-primary" href="{{ route('admin.entities.show', $reviewEntity) }}#registration-review">{{ __('app.admin.entities.review_title') }}</a>
+                                                    @can('entities.manage')
+                                                        @if ($reviewEntity->isRegistrationReviewable())
+                                                            @include('admin.entities.registration-review', ['registration' => $reviewEntity, 'quick' => true])
+                                                        @endif
+                                                    @endcan
                                                 </div>
                                             </td>
                                         </tr>
@@ -308,9 +294,15 @@
                                                         </td>
                                                         <td>
                                                             <div class="flex align-items-center list-user-action">
-                                                                <a class="btn btn-sm btn-icon btn-info-subtle rounded" href="{{ route('admin.entities.show', $entity->getKey()) }}">
-                                                                    <i class="ph ph-eye fs-6"></i>
-                                                                </a>
+                                                                @if (($entity->isRegistrationReviewable() || $entity->canUpdateCompletionNote()) && auth()->user()->can('entities.manage'))
+                                                                    <a class="btn btn-sm btn-outline-primary" href="{{ route('admin.entities.show', $entity) }}#registration-review">
+                                                                        {{ __('app.admin.entities.'.($entity->isRegistrationReviewable() ? 'review_title' : 'completion_edit')) }}
+                                                                    </a>
+                                                                @else
+                                                                    <a class="btn btn-sm btn-icon btn-info-subtle rounded" href="{{ route('admin.entities.show', $entity) }}" aria-label="{{ __('app.admin.producers.open_profile') }}">
+                                                                        <i class="ph ph-eye fs-6"></i>
+                                                                    </a>
+                                                                @endif
                                                             </div>
                                                         </td>
                                                     </tr>

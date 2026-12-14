@@ -150,6 +150,11 @@
                 </div>
             </div>
 
+            @if ($canManageEntityMembers && ($entity->isRegistrationReviewable() || $entity->canUpdateCompletionNote()))
+                <div id="registration-review">
+                    @include('admin.entities.registration-review', ['registration' => $entity, 'quick' => false])
+                </div>
+            @endif
             <div class="text-end">
                 <span class="badge bg-{{ $statusClass($entity->status) }}">{{ $entity->localizedStatus() }}</span>
                 @if ($entity->trashed())
@@ -556,7 +561,7 @@
                                 </div>
                                 <div class="col-12">
                                     <small class="text-muted d-block">{{ __('app.admin.entities.review_note') }}</small>
-                                    <div>{{ $reviewData['note'] ?? __('app.dashboard.not_available') }}</div>
+                                    <div>{!! nl2br(e($reviewData['note'] ?? __('app.dashboard.not_available'))) !!}</div>
                                 </div>
                             </div>
                         @endif
@@ -698,7 +703,12 @@
                                 @endforeach
                             </select>
                             @if ($entity->usesRegistrationWorkflow())
-                                <div class="form-text">{{ __('app.admin.entities.registration_status_requires_review') }}</div>
+                                @if ($canManageEntityMembers && ($entity->isRegistrationReviewable() || $entity->canUpdateCompletionNote()))
+                                    <div class="form-text">{{ __('app.admin.entities.'.($entity->isRegistrationReviewable() ? 'review_from_header' : 'completion_waiting')) }}</div>
+                                    <a href="#registration-review">{{ __('app.admin.entities.'.($entity->isRegistrationReviewable() ? 'review_title' : 'completion_edit')) }}</a>
+                                @else
+                                    <div class="form-text">{{ __('app.admin.entities.registration_status_requires_review') }}</div>
+                                @endif
                             @endif
                         </div>
                         <div class="col-md-6">
@@ -749,55 +759,6 @@
                     </form>
                 </div>
             </div>
-
-            @if ($entity->isRegistrationReviewable())
-                <div class="card">
-                    <div class="card-header">
-                        <div class="iq-header-title">
-                            <h3 class="card-title">{{ __('app.admin.entities.review_title') }}</h3>
-                        </div>
-                    </div>
-                    <div class="card-body">
-                        <form method="POST" action="{{ route('admin.entities.review', $entity->getKey()) }}" class="row g-3">
-                            @csrf
-                            @if (data_get($entity->metadata, 'company_name_source') === 'applicant')
-                                <div class="col-12">
-                                    <label class="alert alert-warning d-block">
-                                        <input type="checkbox" name="company_name_checked" value="1">
-                                        {{ __('app.auth.company_name_check') }}
-                                    </label>
-                                </div>
-                            @endif
-                            <div class="col-md-5">
-                                <label for="decision" class="form-label">{{ __('app.admin.entities.review_decision') }}</label>
-                                <select id="decision" name="decision" class="form-select" required>
-                                    <option value="approve">{{ __('app.admin.entities.review_actions.approve') }}</option>
-                                    <option value="needs_completion">{{ __('app.admin.entities.review_actions.needs_completion') }}</option>
-                                    <option value="reject">{{ __('app.admin.entities.review_actions.reject') }}</option>
-                                </select>
-                            </div>
-                            <div class="col-md-7">
-                                <label for="note" class="form-label">{{ __('app.admin.entities.review_note') }}</label>
-                                <input id="note" name="note" type="text" class="form-control" value="{{ old('note') ?: ($reviewData['note'] ?? '') }}">
-                            </div>
-                            <div class="col-12 d-flex gap-2 flex-wrap">
-                                <button class="btn btn-danger" type="submit">{{ __('app.admin.entities.review_submit') }}</button>
-                                @if (data_get($entity->metadata, 'registration_document_path'))
-                                    <a class="btn btn-outline-primary" href="{{ route('admin.entities.registration-document', $entity->getKey()) }}">{{ __('app.admin.entities.download_registration_document') }}</a>
-                                @endif
-                            </div>
-                            @if ($reviewData !== [])
-                                <div class="col-12 text-muted">
-                                    {{ __('app.admin.entities.review_latest', [
-                                        'decision' => __('app.statuses.'.($entity->status ?? 'pending_review')),
-                                        'date' => $reviewData['reviewed_at'] ?? __('app.dashboard.not_available'),
-                                    ]) }}
-                                </div>
-                            @endif
-                        </form>
-                    </div>
-                </div>
-            @endif
 
             @if ($canManageEntityMembers && ! $entity->trashed() && in_array($entity->registration_type, ['ngo', 'school'], true) && in_array($entity->status, ['needs_completion', 'rejected'], true))
                 @php($signedCompletionUrl = \Illuminate\Support\Facades\URL::temporarySignedRoute('registration.completion.link.edit', now()->addDays(7), ['entity' => $entity->getKey()]))
@@ -1143,7 +1104,7 @@
                                     @forelse ($reviewHistory as $historyItem)
                                         <tr>
                                             <td>
-                                                {{ __('app.admin.entities.review_actions.'.data_get($historyItem, 'decision', 'needs_completion')) }}<br>
+                                                {{ data_get($historyItem, 'event') === 'completion_reminder' ? __('app.admin.entities.completion_sent_again') : __('app.admin.entities.review_actions.'.data_get($historyItem, 'decision', 'needs_completion')) }}<br>
                                                 <span class="text-muted">{{ data_get($historyItem, 'reviewed_at', __('app.dashboard.not_available')) }}</span><br>
                                                 <span class="text-muted">{{ $reviewerNames[data_get($historyItem, 'reviewed_by_user_id')] ?? __('app.dashboard.not_available') }}</span>
                                             </td>

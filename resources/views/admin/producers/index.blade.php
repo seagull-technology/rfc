@@ -54,10 +54,6 @@
             word-break: break-word;
         }
 
-        .admin-producers-index-layout .producer-review-note {
-            min-height: 132px;
-        }
-
         .admin-producers-index-layout .offcanvas-body .form-control.bg-light {
             display: flex;
             align-items: center;
@@ -295,7 +291,7 @@
                                             <div class="form-control bg-light">{{ data_get($entity->metadata, 'review.note', __('app.dashboard.not_available')) }}</div>
                                         </div>
 
-                                        @if (in_array($entity->registration_type, ['ngo', 'school'], true) && in_array($entity->status, ['needs_completion', 'rejected'], true))
+                                        @if (auth()->user()->can('entities.manage') && in_array($entity->registration_type, ['ngo', 'school'], true) && in_array($entity->status, ['needs_completion', 'rejected'], true))
                                             @php($signedCompletionUrl = \Illuminate\Support\Facades\URL::temporarySignedRoute('registration.completion.link.edit', now()->addDays(7), ['entity' => $entity->getKey()]))
                                             <div class="col-md-12 mb-3">
                                                 <label class="form-label">{{ __('app.admin.entities.completion_link_label') }}</label>
@@ -307,33 +303,14 @@
 
                                 <div class="offcanvas-footer border-top">
                                     <div class="p-3">
-                                        @if ($entity->isRegistrationReviewable())
-                                            <form method="POST" action="{{ route('admin.entities.review', $entity->getKey()) }}">
-                                                @csrf
-                                                @if (data_get($entity->metadata, 'company_name_source') === 'applicant')
-                                                    <div class="col-12">
-                                                        <label class="alert alert-warning d-block">
-                                                            <input type="checkbox" name="company_name_checked" value="1">
-                                                            {{ __('app.auth.company_name_check') }}
-                                                        </label>
-                                                    </div>
-                                                @endif
-                                                <div class="mb-3">
-                                                    <label class="form-label" for="producer-note-{{ $entity->getKey() }}">{{ __('app.admin.entities.review_note') }}</label>
-                                                    <textarea id="producer-note-{{ $entity->getKey() }}" name="note" class="form-control producer-review-note">{{ data_get($entity->metadata, 'review.note') }}</textarea>
-                                                </div>
-                                                <div class="d-flex gap-3 justify-content-end flex-wrap">
-                                                    <button class="btn btn-success" type="submit" name="decision" value="approve">{{ __('app.admin.entities.quick_approve_action') }}</button>
-                                                    <button class="btn btn-warning" type="submit" name="decision" value="needs_completion">{{ __('app.admin.entities.quick_needs_completion_action') }}</button>
-                                                    <button class="btn btn-danger" type="submit" name="decision" value="reject">{{ __('app.admin.entities.quick_reject_action') }}</button>
-                                                </div>
-                                            </form>
+                                        @if (auth()->user()->can('entities.manage') && ($entity->isRegistrationReviewable() || $entity->canUpdateCompletionNote()))
+                                            @include('admin.entities.registration-review', ['registration' => $entity, 'quick' => false])
                                         @else
                                             <div class="d-flex gap-3 justify-content-end flex-wrap">
                                                 <a class="btn btn-outline-primary" href="{{ route('admin.entities.show', $entity->getKey()) }}">{{ __('app.admin.producers.open_profile') }}</a>
                                             </div>
                                         @endif
-                                        @if (in_array($entity->registration_type, ['ngo', 'school'], true) && in_array($entity->status, ['needs_completion', 'rejected'], true))
+                                        @if (auth()->user()->can('entities.manage') && in_array($entity->registration_type, ['ngo', 'school'], true) && in_array($entity->status, ['needs_completion', 'rejected'], true))
                                             @php($signedCompletionUrl = \Illuminate\Support\Facades\URL::temporarySignedRoute('registration.completion.link.edit', now()->addDays(7), ['entity' => $entity->getKey()]))
                                             <div class="mt-3 text-end">
                                                 <a class="btn btn-outline-warning" href="{{ $signedCompletionUrl }}" target="_blank" rel="noopener">{{ __('app.admin.entities.open_completion_link') }}</a>

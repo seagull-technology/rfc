@@ -177,7 +177,7 @@ class RegistrationIntegrityTest extends TestCase
             DB::table('entities')->where('id', $entity->getKey())->update(['status' => 'pending_review', 'metadata' => null]);
             DB::table('users')->where('id', $owner->getKey())->update(['status' => 'pending_review']);
 
-            $this->actingAs($admin)->post(route('admin.entities.review', $entity), ['decision' => $first])
+            $this->actingAs($admin)->post(route('admin.entities.review', $entity), ['decision' => $first, 'note' => 'Review the registration certificate.'])
                 ->assertRedirect(route('admin.entities.show', $entity));
 
             foreach (['approve', 'reject', 'needs_completion'] as $second) {
@@ -189,6 +189,64 @@ class RegistrationIntegrityTest extends TestCase
             $this->assertSame($status, $owner->fresh()->status);
             $this->assertCount(1, data_get($entity->fresh()->metadata, 'review_history'));
         }
+    }
+
+    public function test_notes_are_required_for_completion_and_rejection_from_every_review_screen(): void
+    {
+        [$admin, $entity] = $this->createRegistration('company', 'pending_review');
+        $this->actingAs($admin);
+        foreach (['admin.entities.index', 'admin.producers.index', 'admin.entities.show'] as $page) {
+            $this->get(route($page, $page === 'admin.entities.show' ? $entity : []))
+                ->assertOk()->assertSee('class="registration-review-dialog"', false)
+                ->assertSee('maxlength="2000" required', false)
+                ->assertDontSee('type="hidden" name="note"', false);
+        }
+        foreach (['needs_completion', 'reject'] as $decision) {
+            foreach ([null, "  \n ", "\u{200B}", str_repeat('x', 2001), __('app.admin.entities.default_completion_note')] as $note) {
+                $this->postJson(route('admin.entities.review', $entity), compact('decision', 'note'))
+                    ->assertUnprocessable()->assertJsonValidationErrors('note');
+            }
+        }
+        $this->assertSame('pending_review', $entity->fresh()->status);
+        Notification::assertNothingSent();
+        $version = $entity->registrationReviewVersion();
+        $this->post(route('admin.entities.review', $entity), [
+            'review_version' => $version, 'decision' => 'needs_completion', 'note' => 'Supply the second page.',
+        ])->assertRedirect(route('admin.entities.show', $entity));
+        $entity->refresh()->update(['status' => 'pending_review']);
+        $this->postJson(route('admin.entities.review', $entity), [
+            'review_version' => $version, 'decision' => 'approve',
+        ])->assertUnprocessable()->assertJsonValidationErrors('decision');
+        $this->assertSame('pending_review', $entity->fresh()->status);
+    }
+
+    public function test_resend_is_limited_to_current_completion_requests_and_authorized_reviewers(): void
+    {
+        [$admin, $entity, $owner] = $this->createRegistration('company', 'needs_completion');
+        $url = route('admin.entities.completion-note', $entity);
+        $payload = ['note' => 'Upload a new certificate', 'review_version' => $entity->registrationReviewVersion()];
+        $this->actingAs($owner)->postJson($url, $payload)->assertForbidden();
+        $this->actingAs($admin)->postJson($url, $payload + ['decision' => 'approve'])->assertUnprocessable();
+        $this->postJson($url, ['note' => '  '] + $payload)->assertUnprocessable()->assertJsonValidationErrors('note');
+        $entity->update(['status' => 'pending_review']);
+        $this->postJson($url, $payload)->assertUnprocessable()->assertJsonValidationErrors('review_version');
+        $this->assertSame('pending_review', $entity->fresh()->status);
+        $entity->update(['status' => 'needs_completion']);
+        $entity->users()->detach();
+        $this->postJson($url, $payload)->assertUnprocessable()->assertJsonValidationErrors('note');
+        Notification::assertNothingSent();
+    }
+
+    public function test_student_can_read_a_signed_review_note_without_being_allowed_to_edit_identity(): void
+    {
+        [, $entity] = $this->createRegistration('student', 'needs_completion');
+        $entity->update(['metadata' => ['review' => ['note' => 'Contact RFC <script>alert(1)</script>']]]);
+        $url = URL::temporarySignedRoute('registration.completion.link.edit', now()->addDay(), ['entity' => $entity]);
+        $this->get($url)->assertOk()->assertSee('Contact RFC <script>alert(1)</script>')
+            ->assertDontSee($entity->national_id)->assertDontSee('name="registration_number"', false);
+        $this->post($url)->assertNotFound();
+        $entity->update(['status' => 'active']);
+        $this->get($url)->assertNotFound();
     }
 
     private function createRegistration(string $type, string $status, ?string $nationalId = '9981051001'): array

@@ -203,6 +203,21 @@ class Entity extends Model
             && $this->status === 'pending_review';
     }
 
+    public function canUpdateCompletionNote(): bool
+    {
+        return ! $this->trashed()
+            && $this->usesRegistrationWorkflow()
+            && $this->status === 'needs_completion';
+    }
+
+    public function registrationReviewVersion(): string
+    {
+        return hash('sha256', json_encode([
+            $this->getKey(), $this->status, data_get($this->metadata, 'review'),
+            count((array) data_get($this->metadata, 'review_history', [])),
+        ], JSON_THROW_ON_ERROR));
+    }
+
     public function canChangeStatusOutsideRegistrationReview(string $newStatus): bool
     {
         if (! $this->usesRegistrationWorkflow()) {

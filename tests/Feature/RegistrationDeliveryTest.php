@@ -41,7 +41,7 @@ class RegistrationDeliveryTest extends TestCase
         $sms->shouldReceive('send')->once()->andReturn(['ok' => true, 'stage' => 'sent']);
         $this->app->instance(SmsNotificationChannel::class, $sms);
 
-        $this->actingAs($admin)->post(route('admin.entities.review', $entity), ['decision' => $decision])
+        $this->actingAs($admin)->post(route('admin.entities.review', $entity), ['decision' => $decision, 'note' => 'Review delivery test note.'])
             ->assertRedirect(route('admin.entities.show', $entity))
             ->assertSessionHas('status', __('app.admin.entities.review_saved'));
 
@@ -98,7 +98,7 @@ class RegistrationDeliveryTest extends TestCase
             }
         });
 
-        $this->actingAs($admin)->post(route('admin.entities.review', $entity), ['decision' => 'reject'])
+        $this->actingAs($admin)->post(route('admin.entities.review', $entity), ['decision' => 'reject', 'note' => 'The registration file is not valid.'])
             ->assertStatus(500);
 
         $this->assertSame(2, $inserts);
@@ -133,7 +133,7 @@ class RegistrationDeliveryTest extends TestCase
         [$admin, $entity, $owner] = $this->createRegistration();
         config(['mail.default' => 'SMTP']);
 
-        $this->actingAs($admin)->post(route('admin.entities.review', $entity), ['decision' => 'reject'])
+        $this->actingAs($admin)->post(route('admin.entities.review', $entity), ['decision' => 'reject', 'note' => 'The registration file is not valid.'])
             ->assertRedirect(route('admin.entities.show', $entity));
         $this->assertDatabaseCount('notifications', 1);
         $this->assertDatabaseCount('jobs', 2);
@@ -176,7 +176,7 @@ class RegistrationDeliveryTest extends TestCase
         $this->assertNotEmpty($owner->getRawOriginal('password'));
         $this->assertNotEmpty($owner->remember_token);
 
-        $this->actingAs($admin)->post(route('admin.entities.review', $entity), ['decision' => $decision])
+        $this->actingAs($admin)->post(route('admin.entities.review', $entity), ['decision' => $decision, 'note' => 'Review delivery test note.'])
             ->assertRedirect(route('admin.entities.show', $entity));
 
         foreach (DB::table('jobs')->get() as $job) {
@@ -207,6 +207,80 @@ class RegistrationDeliveryTest extends TestCase
         $this->assertSame($beforeMail->introLines, $restored->toMail($owner)->introLines);
         $this->assertSame($beforeMail->actionUrl, $restored->toMail($owner)->actionUrl);
         $this->assertSame($beforeSms, $restored->toSms($owner));
+    }
+
+    public function test_existing_company_can_receive_a_revised_note_once_without_a_new_decision(): void
+    {
+        [$admin, $entity, $owner] = $this->createRegistration();
+        $original = ['decision' => 'needs_completion', 'note' => __('app.admin.entities.default_completion_note')];
+        $entity->update([
+            'registration_type' => 'company', 'status' => 'needs_completion',
+            'name_en' => str_repeat('Long name ', 24),
+            'metadata' => ['review' => $original, 'address' => 'Preserve this address'],
+        ]);
+        $owner->update(['registration_type' => 'company', 'status' => 'needs_completion']);
+        $ownerBefore = $owner->fresh()->getRawOriginal();
+        $url = route('admin.entities.completion-note', $entity);
+        $this->actingAs($admin)->get(route('admin.entities.show', $entity))->assertOk()
+            ->assertSee($url)->assertSeeText(__('app.admin.entities.completion_edit'))
+            ->assertDontSee('action="'.route('admin.entities.review', $entity).'"', false);
+        $input = ['note' => "Upload a current certificate.\nInclude page two.", 'review_version' => $entity->registrationReviewVersion()];
+        $this->post($url, $input)->assertRedirect(route('admin.entities.show', $entity))
+            ->assertSessionHas('status', __('app.admin.entities.completion_queued'));
+        $entity->refresh();
+        $this->assertSame('needs_completion', $entity->status);
+        $this->assertSame($ownerBefore, $owner->fresh()->getRawOriginal());
+        $this->assertSame('Preserve this address', $entity->metadata['address']);
+        $this->assertSame($original, $entity->metadata['review_history'][0]);
+        $this->assertSame($admin->id, $entity->metadata['review']['reviewed_by_user_id']);
+        $this->assertSame($input['note'], $entity->metadata['review_history'][1]['note']);
+        $this->assertSame('completion_reminder', $entity->metadata['review']['event']);
+        $this->postJson($url, $input)->assertUnprocessable()->assertJsonValidationErrors('review_version');
+        $this->assertDatabaseCount('jobs', 2);
+        $this->assertDatabaseCount('notifications', 1);
+        $inbox = $owner->notifications()->sole()->data;
+        $this->assertSame($entity->id, $inbox['entity_id']);
+        $mail = Mockery::mock(MailChannel::class);
+        $mail->shouldReceive('send')->once()->andReturnUsing(function ($receiver, $notification) use ($owner, $inbox) {
+            $this->assertTrue($receiver->is($owner));
+            $message = $notification->toMail($receiver);
+            $this->assertStringContainsString('Include page two.', implode(' ', $message->introLines));
+            $this->assertSame($inbox['url'], $message->actionUrl);
+        });
+        $sms = Mockery::mock(SmsNotificationChannel::class);
+        $sms->shouldReceive('send')->once()->andReturnUsing(function ($receiver, $notification) use ($owner, $inbox) {
+            $this->assertTrue($receiver->is($owner));
+            $message = $notification->toSms($receiver);
+            $this->assertStringEndsWith($inbox['url'], $message);
+            $this->assertLessThanOrEqual(480, mb_strwidth($message));
+
+            return ['ok' => true, 'stage' => 'sent'];
+        });
+        $this->app->instance(MailChannel::class, $mail);
+        $this->app->instance(SmsNotificationChannel::class, $sms);
+        $this->runNextDelivery();
+        $this->runNextDelivery();
+        $this->assertDatabaseCount('jobs', 0);
+        auth()->logout();
+        $this->get($inbox['url'])->assertOk()->assertSeeText('Include page two.');
+    }
+
+    public function test_failed_reminder_rolls_back_the_note_and_notification(): void
+    {
+        [$admin, $entity] = $this->createRegistration();
+        $entity->update(['status' => 'needs_completion', 'metadata' => ['review' => ['note' => 'Original']]]);
+        $before = $entity->fresh()->getRawOriginal();
+        DB::connection()->beforeExecuting(function (string $query): void {
+            if (str_starts_with($query, 'insert into "jobs"')) {
+                throw new RuntimeException('Controlled queue failure');
+            }
+        });
+        $this->actingAs($admin)->post(route('admin.entities.completion-note', $entity), [
+            'note' => 'New instructions', 'review_version' => $entity->registrationReviewVersion(),
+        ])->assertStatus(500);
+        $this->assertSame($before, $entity->fresh()->getRawOriginal());
+        $this->assertDatabaseCount('notifications', 0);
+        $this->assertDatabaseCount('jobs', 0);
     }
 
     private function runNextDelivery(): void

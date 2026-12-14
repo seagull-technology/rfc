@@ -41,7 +41,7 @@
                                         @if ($entity)
                                             <div class="registration-summary-block mt-4">
                                                 <span class="registration-block-label">{{ __('app.dashboard.review_notes') }}</span>
-                                                <div>{{ data_get($entity->metadata, 'review.note', __('app.dashboard.no_review_notes')) }}</div>
+                                                <div class="text-break">{!! nl2br(e(data_get($entity->metadata, 'review.note', __('app.dashboard.no_review_notes')))) !!}</div>
                                             </div>
                                         @endif
 
