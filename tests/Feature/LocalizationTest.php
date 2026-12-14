@@ -6,14 +6,69 @@ use App\Models\Entity;
 use App\Models\User;
 use Database\Seeders\AccessControlSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Lang;
 use Mcamara\LaravelLocalization\Facades\LaravelLocalization;
+use Spatie\Permission\Models\Permission;
 use Spatie\Permission\PermissionRegistrar;
 use Tests\TestCase;
 
 class LocalizationTest extends TestCase
 {
     use RefreshDatabase;
+
+    public function test_literal_translation_keys_resolve_in_both_languages(): void
+    {
+        // Match complete literal keys, leaving concatenated names to the catalog checks below.
+        $pattern = <<<'REGEX'
+        ~(?:\b__|\btrans(?:_choice)?|@lang|\bLang::(?:get|choice))\s*\(\s*['"]((?:app|staff|validation)\.[\w.-]+)['"]\s*[,)]~
+        REGEX;
+
+        $keys = [];
+        foreach ([app_path(), resource_path('views'), base_path('routes')] as $directory) {
+            foreach (File::allFiles($directory) as $file) {
+                if ($file->getExtension() === 'php') {
+                    preg_match_all($pattern, $file->getContents(), $matches);
+                    array_push($keys, ...$matches[1]);
+                }
+            }
+        }
+
+        $this->assertTranslationsExist($keys);
+    }
+
+    public function test_permission_labels_groups_and_gsb_products_resolve_in_both_languages(): void
+    {
+        $this->seed(AccessControlSeeder::class);
+
+        $keys = [];
+        foreach (Permission::where('guard_name', 'web')->pluck('name') as $name) {
+            $keys[] = 'app.permissions.'.$name;
+            $keys[] = 'app.admin.groups.permission_groups.'.str($name)->before('.');
+        }
+        foreach (array_keys(config('services.gsb.services')) as $product) {
+            $keys[] = 'app.admin.integrations.gsb_products.'.$product;
+        }
+
+        $this->assertTranslationsExist($keys);
+    }
+
+    private function assertTranslationsExist(array $keys): void
+    {
+        $this->assertNotEmpty($keys);
+        $missing = [];
+        foreach (array_unique($keys) as $key) {
+            foreach (['ar', 'en'] as $locale) {
+                $label = Lang::get($key, [], $locale, false);
+                if (blank($label) || $label === $key) {
+                    $missing[$key][] = $locale;
+                }
+            }
+        }
+
+        $this->assertSame([], $missing, 'Missing translations');
+    }
 
     public function test_guest_can_switch_to_arabic_and_see_rtl_login_page(): void
     {
