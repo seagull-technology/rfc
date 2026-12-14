@@ -47,6 +47,25 @@ class ApprovalRoutingTest extends TestCase
         $this->assertTrue($routing->matchesConditions($school, $request));
     }
 
+    public function test_approval_summary_lists_each_saved_recipient_even_when_rules_share_one_code(): void
+    {
+        $this->refreshApplicationWithLocale('en');
+        $this->seed(AccessControlSeeder::class);
+        $amman = Entity::where('code', 'greater-amman-municipality')->firstOrFail();
+        $request = new Application(['metadata' => ['requirements' => ['required_approvals' => ['public_security']]]]);
+        $this->assertSame(__('app.applications.required_approval_options.public_security'), $request->requiredApprovalSummary());
+        $request->metadata = app(ApprovalRoutingService::class)->withLetterTargets([], collect([
+            ['approval_code' => 'public_security', 'target_entity_name' => 'PSD'],
+            ['approval_code' => 'public_security', 'target_entity_id' => $amman->id, 'target_entity_name' => 'Old name'],
+            ['approval_code' => 'manual__123', 'target_entity_name' => 'Extra authority'],
+        ]));
+        $this->assertSame('PSD, '.$amman->displayName().', Extra authority', $request->requiredApprovalSummary());
+        app()->setLocale('ar');
+        $this->assertSame('PSD، '.$amman->displayName().'، Extra authority', $request->requiredApprovalSummary());
+        $request->metadata = app(ApprovalRoutingService::class)->withLetterTargets($request->metadata, collect());
+        $this->assertSame(__('app.applications.no_required_approvals'), $request->requiredApprovalSummary());
+    }
+
     public function test_and_mode_persists_and_is_visible_in_editor_and_index(): void
     {
         $this->refreshApplicationWithLocale('en');

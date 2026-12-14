@@ -162,6 +162,28 @@ class Application extends Model
         return $this->hasMany(ApplicationCorrespondence::class)->latest();
     }
 
+    public function requiredApprovalSummary(): string
+    {
+        // Several authorities can share one approval code. Keep the saved recipients distinct.
+        $requirements = data_get($this->metadata, 'requirements', []);
+        $targets = collect(data_get($requirements, 'official_book_targets', []));
+        $ids = $targets->pluck('target_entity_id')->filter()->unique()->values();
+        $entities = $ids->isEmpty() ? collect() : Entity::query()->whereKey($ids->all())->get()->keyBy('id');
+        $label = static fn (string $code): string => match (true) {
+            str_starts_with($code, 'manual__') => __('app.routing.manual'),
+            str_starts_with($code, 'location_support__') => __('app.routing.location_support'),
+            default => __('app.applications.required_approval_options.'.$code),
+        };
+        $names = $targets->isEmpty()
+            ? collect(data_get($requirements, 'required_approvals', []))->filter()->map($label)
+            : $targets->map(fn ($target) => $entities->get($target['target_entity_id'] ?? null)?->displayName()
+                ?: ($target['target_entity_name'] ?? null)
+                ?: (filled($target['approval_code'] ?? null) ? $label($target['approval_code']) : null));
+
+        return $names->filter()->unique()->join(app()->getLocale() === 'ar' ? '، ' : ', ')
+            ?: __('app.applications.no_required_approvals');
+    }
+
     public function canManageLetterRecipients(): bool
     {
         return $this->status === 'under_review'

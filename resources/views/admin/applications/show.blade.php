@@ -20,9 +20,6 @@
         ?: data_get($rfcDecision, 'facilitation_issued_at');
     $rfcOfficialBooksPrepared = filled($rfcOfficialBooksPreparedValue);
     $formattedBudget = $application->estimated_budget ? number_format((float) $application->estimated_budget, 2) : __('app.dashboard.not_available');
-    $requiredApprovals = collect(data_get($requirements, 'required_approvals', []))
-        ->map(fn ($approval) => __('app.applications.required_approval_options.'.$approval))
-        ->join('، ') ?: __('app.applications.no_required_approvals');
     $translateOrFallback = static function (string $translationKey, string $fallback): string {
         $translated = __($translationKey);
 
@@ -1010,7 +1007,7 @@
 
                                                     @if ($shouldShowCanonicalAnnexData)
                                                         <div class="fw-600 mb-2">{{ __('app.applications.required_approvals') }}</div>
-                                                        <div>{{ $requiredApprovals }}</div>
+                                                        <div>{{ $application->requiredApprovalSummary() }}</div>
                                                         <div class="fw-600 mt-4 mb-2">{{ __('app.applications.supporting_notes') }}</div>
                                                         <div>{{ data_get($requirements, 'supporting_notes', __('app.applications.annex_empty_state')) }}</div>
                                                         <div class="border-top mt-4 pt-4">

@@ -1,9 +1,6 @@
 @php
     $title = __('app.admin.approval_routing.simulator_title');
     $breadcrumb = __('app.admin.navigation.approval_routing');
-    $requiredApprovals = collect((array) data_get($selectedApplication?->metadata, 'requirements.required_approvals', []))
-        ->map(fn ($approval) => __('app.applications.required_approval_options.'.$approval))
-        ->join(', ');
     $draftConditions = data_get(request()->query(), 'draft.conditions', [
         'project_nationalities' => [],
         'work_categories' => [],
@@ -126,7 +123,7 @@
                         </div>
                         <div class="mb-0">
                             <small class="text-muted d-block">{{ __('app.applications.required_approvals') }}</small>
-                            <div>{{ $requiredApprovals ?: __('app.applications.no_required_approvals') }}</div>
+                            <div>{{ $selectedApplication->requiredApprovalSummary() }}</div>
                         </div>
                     </div>
                 </div>
