@@ -496,54 +496,79 @@
             rules = [];
         }
 
-        const valueFor = function (name) {
-            const field = form.querySelector("[name='" + name + "']");
-
-            return field ? String(field.value || "") : "";
-        };
-
-        const conditionValuesFor = function (key, value) {
-            const values = value !== "" ? [value] : [];
-
-            if (key === "project_nationalities" && value !== "" && value !== "jordanian" && value !== "international") {
-                values.push("international");
-            }
-
-            return values;
-        };
-
-        const conditionMatches = function (conditions, key, value) {
-            const allowed = Array.isArray(conditions[key]) ? conditions[key].filter(Boolean).map(String) : [];
-            const actualValues = conditionValuesFor(key, value);
-
-            return allowed.length === 0 || actualValues.some(function (actualValue) {
-                return allowed.includes(actualValue);
-            });
-        };
-
+        const general = JSON.parse(preview.dataset.generalFlags || "[]");
         const render = function () {
+            const selected = (name) => Array.from(form.elements.namedItem(name)?.selectedOptions || [], option => option.value).filter(Boolean);
+            const nationalities = selected("project_nationalities[]");
+            if (nationalities.some(code => code !== "jordanian")) nationalities.push("international");
+            const flags = new Set();
+            const governors = new Set();
+            const support = new Map();
+            const equipment = { classification: "category", shipping_method: "shipping_method", entry_point: "entry_point", customs_center: "entry_point" };
+            for (const field of form.elements) {
+                const name = field.name;
+                if (!name || field.disabled || field.type === "file" || !field.value ||
+                    (["checkbox", "radio"].includes(field.type) && !field.checked)) continue;
+                const value = field.value;
+                if (name === "work_content_summary_confirmed" && value !== "0") flags.add("work_content_confirmed");
+                if ((name === "safety_guidelines_acknowledged" && value !== "0") || name === "safety_guidelines_notes") flags.add("safety_guidelines");
+                if (/^cast_crew\[\d+\]\[(name|first_name|role|identity_number)\]$/.test(name)) flags.add("cast_crew");
+                if (/^governmental_scenes\[/.test(name)) flags.add("governmental_scenes");
+                if (/^airport_filming_/.test(name)) flags.add("airport_filming");
+                if (name === "airport_filming_airport_name") flags.add("airport_filming_airport_" + value);
+                if (/^filming_locations\[\d+\]\[(location_type|governorate|location_name)\]$/.test(name)) {
+                    flags.add("filming_locations");
+                    if (name.endsWith("[governorate]")) governors.add(value);
+                    if (name.endsWith("[location_type]")) flags.add("location_type_" + value);
+                }
+                const row = name.match(/^imported_equipment\[[^\]]+\]\[(classification|shipping_method|entry_point|customs_center|name|description)\]$/);
+                if (row) {
+                    flags.add("imported_equipment");
+                    if (equipment[row[1]]) flags.add("imported_equipment_" + equipment[row[1]] + "_" + value);
+                }
+                if (/^equipment_travelers\[\d+\]\[(name|passport_number)\]$/.test(name)) flags.add("imported_equipment");
+                if (name.endsWith("[special_requirements][]") || name.endsWith("[requirement]")) {
+                    flags.add("special_location_requirements");
+                    flags.add("special_requirement_" + value);
+                    const authority = form.elements.namedItem(name.replace(/\[requirement\]$/, "[authority]"));
+                    if (name.endsWith("[requirement]") && authority?.value && authority.selectedOptions?.length) {
+                        const codes = { public_security: "public-security-directorate", military: "military-media-directorate" };
+                        const code = codes[authority.value] || authority.value;
+                        support.set(code, authority.selectedOptions[0].textContent.trim());
+                        if (code === codes.public_security) flags.add("public_security_support");
+                        if (code === codes.military) flags.add("military_support");
+                    }
+                }
+            }
             const values = {
-                project_nationalities: valueFor("project_nationality"),
-                work_categories: valueFor("work_category"),
-                release_methods: valueFor("release_method"),
+                project_nationalities: new Set(nationalities),
+                work_categories: new Set(selected("work_category")),
+                release_methods: new Set([form.elements.namedItem("release_method")?.value]),
+                governorates: governors,
+                annex_flags: flags,
             };
             const seen = new Set();
             const matches = rules.filter(function (rule) {
                 const conditions = rule.conditions || {};
-
-                return conditionMatches(conditions, "project_nationalities", values.project_nationalities)
-                    && conditionMatches(conditions, "work_categories", values.work_categories)
-                    && conditionMatches(conditions, "release_methods", values.release_methods);
-            }).filter(function (rule) {
-                const key = String(rule.approval_code || "") + "|" + String(rule.target_entity_id || "none");
-
-                if (seen.has(key)) {
-                    return false;
+                let configured = false;
+                for (const [key, actual] of Object.entries(values)) {
+                    const wanted = conditions[key] || [];
+                    if (!wanted.length) continue;
+                    configured = true;
+                    if (key === "annex_flags" && conditions.annex_match?.[0] === "all") {
+                        if (!wanted.every(flag => actual.has(flag))) return false;
+                    } else {
+                        const specific = key === "annex_flags" ? wanted.filter(flag => !general.includes(flag)) : wanted;
+                        if (!(specific.length ? specific : wanted).some(code => actual.has(code))) return false;
+                    }
                 }
-
+                const key = rule.target_entity_code || rule.target_entity_id;
+                if (!configured || seen.has(key)) return false;
                 seen.add(key);
-
                 return true;
+            });
+            support.forEach((label, code) => {
+                if (!seen.has(code)) matches.push({target_entity_name: label});
             });
 
             if (list) {
@@ -570,8 +595,7 @@
                 item.className = "border rounded bg-white p-3 mb-2 d-flex justify-content-between align-items-start gap-3 flex-wrap";
                 item.innerHTML = [
                     "<span>",
-                    "<span class=\"fw-600 d-block\">" + escapeHtml(rule.approval_label || rule.approval_code || "") + "</span>",
-                    "<small class=\"text-muted\">" + escapeHtml(target) + "</small>",
+                    "<span class=\"fw-600 d-block\">" + escapeHtml(target) + "</span>",
                     "</span>",
                     "<span class=\"badge bg-primary\">" + escapeHtml(statusLabel) + "</span>",
                 ].join("");
@@ -582,15 +606,15 @@
             });
         };
 
-        ["project_nationality", "work_category", "release_method"].forEach(function (name) {
-            const field = form.querySelector("[name='" + name + "']");
-
-            if (field) {
-                field.addEventListener("change", render);
-                field.addEventListener("input", render);
-            }
-        });
-
+        let timer;
+        const schedule = () => {
+            clearTimeout(timer);
+            timer = setTimeout(render, 120);
+        };
+        form.addEventListener("change", schedule);
+        form.addEventListener("input", schedule);
+        form.addEventListener("click", schedule);
+        if (window.jQuery) window.jQuery(form).on("change", "select", schedule);
         render();
     };
 

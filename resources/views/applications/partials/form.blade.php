@@ -1012,7 +1012,7 @@
                             </div>
                         </div>
                         <div class="col-12">
-                            <div class="border rounded p-3 bg-light" data-approval-route-preview data-rules='@json($approvalRoutePreviewRules ?? [])' data-empty-label="{{ __('app.applications.approval_route_preview_empty') }}" data-unassigned-label="{{ __('app.dashboard.not_available') }}" data-status-label="{{ __('app.applications.approval_route_preview_status') }}">
+                            <div class="border rounded p-3 bg-light" data-approval-route-preview data-general-flags='@json(\App\Services\ApprovalRoutingService::GENERAL_FLAGS)' data-rules='@json($approvalRoutePreviewRules ?? [])' data-empty-label="{{ __('app.applications.approval_route_preview_empty') }}" data-unassigned-label="{{ __('app.dashboard.not_available') }}" data-status-label="{{ __('app.applications.approval_route_preview_status') }}">
                                 <div class="fw-600 mb-2">{{ __('app.applications.approval_route_preview_title') }}</div>
                                 <div class="text-muted small mb-3">{{ __('app.applications.approval_route_preview_body') }}</div>
                                 <ul class="list-inline p-0 m-0" data-approval-route-list></ul>

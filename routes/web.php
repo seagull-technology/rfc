@@ -297,6 +297,9 @@ Route::group([
                     ->middleware('throttle:content-submission')
                     ->middleware('permission:applications.review')
                     ->name('applications.correspondence.store');
+                Route::post('/applications/{application}/official-letters/recipients', [ApplicationManagementController::class, 'changeLetterRecipient'])
+                    ->middleware('permission:applications.review')
+                    ->name('applications.official-letters.recipients');
                 Route::post('/applications/{application}/official-letters', [ApplicationManagementController::class, 'storeOfficialLetter'])
                     ->middleware('permission:applications.review')
                     ->name('applications.official-letters.store');

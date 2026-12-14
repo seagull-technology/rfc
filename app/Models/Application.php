@@ -162,6 +162,21 @@ class Application extends Model
         return $this->hasMany(ApplicationCorrespondence::class)->latest();
     }
 
+    public function canManageLetterRecipients(): bool
+    {
+        return $this->status === 'under_review'
+            && in_array($this->current_stage, ['rfc_facilitation', 'authority_review'], true)
+            && ! $this->finalDecisionIssued()
+            && (filled(data_get($this->metadata, 'rfc_decision.official_books_prepared_at'))
+                || filled(data_get($this->metadata, 'rfc_decision.facilitation_issued_at')));
+    }
+
+    public function excludesLetter(ApplicationOfficialLetter $letter): bool
+    {
+        return ! $letter->isApplicantLetter() && $letter->status === 'draft'
+            && data_get($this->metadata, 'requirements.recipient_choices.'.$letter->target_entity_id) === 'exclude';
+    }
+
     public function officialLetters(): HasMany
     {
         return $this->hasMany(ApplicationOfficialLetter::class)->latest();

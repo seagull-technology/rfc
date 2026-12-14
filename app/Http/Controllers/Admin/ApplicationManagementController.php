@@ -25,10 +25,10 @@ use App\Support\CsvExport;
 use App\Support\NotificationRecipients;
 use App\Support\UploadedFileStorage;
 use App\Support\WorkflowMessageMetadata;
-use Illuminate\Support\Collection;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
@@ -43,8 +43,7 @@ class ApplicationManagementController extends Controller
         private readonly AuthorityEscalationService $authorityEscalationService,
         private readonly ApprovalRoutingService $approvalRoutingService,
         private readonly AuthorityApprovalNotificationService $authorityApprovalNotificationService,
-    ) {
-    }
+    ) {}
 
     public function index(Request $request): View
     {
@@ -172,7 +171,11 @@ class ApplicationManagementController extends Controller
         ])->filter()->unique()->values();
 
         $officialLetterTargets = $this->officialLetterRouteTargets($record);
-        $officialLetters = $this->ensureOfficialLetterSerialNumbers($record, $officialLetterTargets);
+        $officialLetters = $this->ensureOfficialLetterSerialNumbers($record, $officialLetterTargets)
+            ->reject(fn (ApplicationOfficialLetter $letter) => $record->excludesLetter($letter))->values();
+        $recipientOptions = $record->canManageLetterRecipients() && request()->user()->can('applications.review')
+            ? $this->approvalRoutingService->availableAuthorities()->orderBy('name_'.app()->getLocale())->get()
+            : collect();
 
         return view('admin.applications.show', [
             'application' => $record,
@@ -191,6 +194,7 @@ class ApplicationManagementController extends Controller
                 ->values(),
             'officialLetters' => $officialLetters,
             'officialLetterApprovals' => $officialLetterTargets,
+            'recipientOptions' => $recipientOptions,
             'annexSubmissions' => $record->annexSubmissions,
             'applicantResponse' => AdminApplicantResponseState::application($record),
             'rfcDecisionUsers' => $rfcDecisionUserIds->isEmpty()
@@ -399,23 +403,7 @@ class ApplicationManagementController extends Controller
                 $preparedLetterIds = $preparedLetters->pluck('id');
 
                 $refreshedMetadata = $record->metadata ?? [];
-                data_set(
-                    $refreshedMetadata,
-                    'requirements.required_approvals',
-                    $targets->pluck('approval_code')->filter()->unique()->values()->all(),
-                );
-                data_set(
-                    $refreshedMetadata,
-                    'requirements.official_book_targets',
-                    $targets
-                        ->map(fn (array $target): array => [
-                            'approval_code' => $target['approval_code'],
-                            'target_entity_id' => $target['target_entity_id'],
-                            'target_entity_name' => $target['target_entity_name'],
-                        ])
-                        ->values()
-                        ->all(),
-                );
+                $refreshedMetadata = $this->approvalRoutingService->withLetterTargets($refreshedMetadata, $targets);
                 data_set($refreshedMetadata, 'applicant_annex_submission', data_get($metadata, 'applicant_annex_submission'));
                 $record->forceFill(['metadata' => $refreshedMetadata])->save();
             }
@@ -880,6 +868,56 @@ class ApplicationManagementController extends Controller
             ->with('status', __('app.correspondence.sent'));
     }
 
+    public function changeLetterRecipient(Request $request, string $application): RedirectResponse
+    {
+        $input = $request->validate([
+            'entity_id' => ['required', 'integer'],
+            'choice' => ['required', Rule::in(['include', 'exclude'])],
+            'reason' => ['required', 'string', 'max:300'],
+        ]);
+
+        DB::transaction(function () use ($request, $application, $input): void {
+            $record = FilmApplication::query()->lockForUpdate()->findOrFail($application);
+            abort_unless($record->canManageLetterRecipients(), 409);
+            $entity = $this->approvalRoutingService->availableAuthorities()->findOrFail($input['entity_id']);
+            $id = $entity->getKey();
+            $letters = $record->officialLetters()->where('target_entity_id', $id)
+                ->where('recipient_type', 'authority')->lockForUpdate()->get();
+            abort_if($letters->contains(fn ($letter) => $letter->status !== 'draft' || $letter->issued_at)
+                || $record->authorityApprovals()->where('entity_id', $id)->exists(), 409);
+
+            $included = $letters->isNotEmpty() && ! $record->excludesLetter($letters->first());
+            $include = $input['choice'] === 'include';
+            abort_if($include === $included, 409);
+
+            $metadata = $record->metadata ?? [];
+            data_set($metadata, 'requirements.recipient_choices.'.$id, $input['choice']);
+            $record->metadata = $metadata;
+            $targets = $this->officialLetterRouteTargets($record);
+            $actorId = $request->user()->getKey();
+            if ($include) {
+                $target = $targets->where('target_entity_id', $id)->values();
+                abort_if($target->isEmpty(), 409);
+                $letters = $this->prepareOfficialLettersForTargets($record, $target, $actorId);
+            }
+            $record->forceFill(['metadata' => $this->approvalRoutingService->withLetterTargets($metadata, $targets)])->save();
+            $record->statusHistory()->create([
+                'user_id' => $actorId,
+                'status' => $record->status,
+                'note' => __('app.routing.'.$input['choice']).' — '.$entity->displayName().' — '.$input['reason'],
+                'metadata' => [
+                    'type' => 'official_letter_recipient_changed',
+                    'target_entity_id' => $id,
+                    'choice' => $input['choice'],
+                    'official_letter_ids' => $letters->pluck('id')->all(),
+                ],
+                'happened_at' => now(),
+            ]);
+        });
+
+        return redirect()->route('admin.applications.show', $application)->with('status', __('app.routing.saved'));
+    }
+
     public function storeOfficialLetter(Request $request, string $application): RedirectResponse
     {
         $record = $this->findApplication($application);
@@ -893,6 +931,8 @@ class ApplicationManagementController extends Controller
         }
 
         $letters = DB::transaction(function () use ($record, $validated, $letterTargets, $request): Collection {
+            $locked = FilmApplication::query()->lockForUpdate()->findOrFail($record->getKey());
+            abort_if(data_get($locked->metadata, 'requirements.recipient_choices') !== data_get($record->metadata, 'requirements.recipient_choices'), 409);
             $firstSequence = $record->officialLetters()->count() + 1;
 
             $createdLetters = $letterTargets
@@ -1010,7 +1050,10 @@ class ApplicationManagementController extends Controller
         }
 
         $approval = DB::transaction(function () use ($record, $officialLetter, $request): ApplicationAuthorityApproval {
-            $approval = $this->authorityApprovalForOfficialLetter($record, $officialLetter);
+            $locked = FilmApplication::query()->lockForUpdate()->findOrFail($record->getKey());
+            $officialLetter->refresh();
+            abort_if($locked->excludesLetter($officialLetter) || $officialLetter->status !== 'draft', 409);
+            $approval = $this->authorityApprovalForOfficialLetter($locked, $officialLetter);
 
             $officialLetter->forceFill([
                 'application_authority_approval_id' => $approval->getKey(),
@@ -1176,9 +1219,10 @@ class ApplicationManagementController extends Controller
 
     private function findOfficialLetter(string $letter, FilmApplication $application): ApplicationOfficialLetter
     {
-        return ApplicationOfficialLetter::query()
-            ->where('application_id', $application->getKey())
-            ->findOrFail($letter);
+        $record = $application->officialLetters()->findOrFail($letter);
+        abort_if($application->excludesLetter($record), 409, __('app.routing.excluded'));
+
+        return $record;
     }
 
     /**
@@ -1208,7 +1252,7 @@ class ApplicationManagementController extends Controller
      */
     private function officialLetterRouteTargets(FilmApplication $application): Collection
     {
-        $routes = $this->approvalRoutingService->explainRoutesForApplication($application);
+        $routes = $this->approvalRoutingService->letterRoutes($application);
         $targetEntities = Entity::query()
             ->whereIn('id', $routes->pluck('target_entity_id')->filter()->unique()->all())
             ->get()
@@ -1219,11 +1263,16 @@ class ApplicationManagementController extends Controller
                 $approvalCode = (string) $route['approval_code'];
                 $targetEntityId = filled($route['target_entity_id']) ? (int) $route['target_entity_id'] : null;
                 $targetEntity = $targetEntityId ? $targetEntities->get($targetEntityId) : null;
-                $approvalLabel = __('app.applications.required_approval_options.'.$approvalCode);
+                $approvalLabel = match ($route['source']) {
+                    'manual' => __('app.routing.manual'),
+                    'location_support' => __('app.routing.location_support'),
+                    default => __('app.applications.required_approval_options.'.$approvalCode),
+                };
 
                 return [
                     'approval_code' => $approvalCode,
                     'approval_label' => $approvalLabel,
+                    'reasons' => $route['reasons'] ?? [],
                     'target_entity_id' => $targetEntityId,
                     'target_entity_name' => $targetEntity?->displayName() ?? ($route['target_entity_name'] ?: $approvalLabel),
                 ];
@@ -1260,23 +1309,7 @@ class ApplicationManagementController extends Controller
         // Keep the legacy marker while older records and integrations transition to the new workflow name.
         data_set($metadata, 'rfc_decision.facilitation_issued_at', $preparedAt);
         data_set($metadata, 'rfc_decision.facilitation_issued_by_user_id', $preparedByUserId);
-        data_set(
-            $metadata,
-            'requirements.required_approvals',
-            $targets->pluck('approval_code')->filter()->unique()->values()->all(),
-        );
-        data_set(
-            $metadata,
-            'requirements.official_book_targets',
-            $targets
-                ->map(fn (array $target): array => [
-                    'approval_code' => $target['approval_code'],
-                    'target_entity_id' => $target['target_entity_id'],
-                    'target_entity_name' => $target['target_entity_name'],
-                ])
-                ->values()
-                ->all(),
-        );
+        $metadata = $this->approvalRoutingService->withLetterTargets($metadata, $targets);
 
         $application->forceFill([
             'status' => 'under_review',
@@ -1594,7 +1627,7 @@ class ApplicationManagementController extends Controller
         $targetKey = $letter->target_entity_id ? 'entity:'.$letter->target_entity_id : 'target:none';
 
         return $this->approvalRoutingService
-            ->explainRoutesForApplication($application)
+            ->letterRoutes($application)
             ->first(function (array $route) use ($targetKey): bool {
                 $routeKey = filled($route['target_entity_id'] ?? null)
                     ? 'entity:'.$route['target_entity_id']

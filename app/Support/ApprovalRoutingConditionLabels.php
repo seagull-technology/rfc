@@ -19,6 +19,7 @@ class ApprovalRoutingConditionLabels
             'work_categories' => WorkCategory::labelFor($value),
             'release_methods' => ReleaseMethod::labelFor($value),
             'annex_flags' => self::annexFlagLabel($value),
+            'annex_match' => __('app.routing.all'),
             'governorates' => Governorate::labelFor($value),
             default => $value,
         };

@@ -1,6 +1,8 @@
 @php
     $fieldName = $fieldName ?? 'conditions[annex_flags][]';
     $fieldId = $fieldId ?? 'conditions-annex-flags';
+    $modeName = str_replace('[annex_flags][]', '[annex_match]', $fieldName);
+    $mode = head((array) data_get($draftConditions ?? $ruleConditions ?? [], 'annex_match', 'any'));
     $selectedFlags = collect($selectedAnnexFlags ?? [])
         ->filter(fn ($flag) => filled($flag))
         ->map(fn ($flag) => (string) $flag)
@@ -102,6 +104,14 @@
     @endpush
 @endonce
 
+<div class="mb-3">
+    <label for="{{ $fieldId }}-mode" class="form-label">{{ __('app.routing.mode') }}</label>
+    <select id="{{ $fieldId }}-mode" class="form-select" name="{{ $modeName }}">
+        <option value="any" @selected($mode !== 'all')>{{ __('app.routing.any') }}</option>
+        <option value="all" @selected($mode === 'all')>{{ __('app.routing.all') }}</option>
+    </select>
+    <div class="form-text">{{ __('app.routing.mode_help') }}</div>
+</div>
 <div id="{{ $fieldId }}" class="approval-annex-trigger-list" data-annex-trigger-root>
     @foreach ($annexTriggerGroups as $group)
         @php
@@ -116,6 +126,9 @@
         @endphp
 
         <div class="approval-annex-trigger-item" data-annex-trigger-group>
+            @if (in_array($group['flag'], \App\Services\ApprovalRoutingService::GENERAL_FLAGS, true))
+                <span class="badge bg-secondary mb-2">{{ __('app.routing.general') }}</span>
+            @endif
             <div class="d-flex justify-content-between align-items-start gap-3 flex-wrap">
                 <div>
                     <h6 class="mb-1">{{ $group['label'] }}</h6>

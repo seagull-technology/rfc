@@ -254,12 +254,19 @@
                                     <tbody>
                                         @foreach ($simulationRoutes as $route)
                                             <tr>
-                                                <td>{{ __('app.applications.required_approval_options.'.$route['approval_code']) }}</td>
-                                                <td>{{ $route['target_entity_name'] ?? __('app.admin.approval_routing.simulator_no_target') }}</td>
+                                                <td>{{ $route['source'] === 'location_support' ? __('app.routing.location_support') : __('app.applications.required_approval_options.'.$route['approval_code']) }}</td>
+                                                <td>
+                                                    {{ $route['target_entity_name'] ?? __('app.admin.approval_routing.simulator_no_target') }}
+                                                    @if (! empty($route['reasons']))
+                                                        <div class="small text-muted">{{ implode(' · ', $route['reasons']) }}</div>
+                                                    @endif
+                                                </td>
                                                 <td>
                                                     @if ($route['source'] === 'rule')
                                                         <div class="fw-semibold">{{ __('app.admin.approval_routing.simulator_sources.rule') }}</div>
                                                         <div class="small text-muted">{{ $route['rule_name'] }}</div>
+                                                    @elseif ($route['source'] === 'location_support')
+                                                        {{ __('app.routing.location_support') }}
                                                     @elseif ($route['source'] === 'draft')
                                                         <div class="fw-semibold">{{ __('app.admin.approval_routing.simulator_sources.draft') }}</div>
                                                         <div class="small text-muted">{{ $route['rule_name'] }}</div>
@@ -310,12 +317,19 @@
                                     <tbody>
                                         @foreach ($draftSimulationRoutes as $route)
                                             <tr @class(['table-warning' => $route['source'] === 'draft'])>
-                                                <td>{{ __('app.applications.required_approval_options.'.$route['approval_code']) }}</td>
-                                                <td>{{ $route['target_entity_name'] ?? __('app.admin.approval_routing.simulator_no_target') }}</td>
+                                                <td>{{ $route['source'] === 'location_support' ? __('app.routing.location_support') : __('app.applications.required_approval_options.'.$route['approval_code']) }}</td>
+                                                <td>
+                                                    {{ $route['target_entity_name'] ?? __('app.admin.approval_routing.simulator_no_target') }}
+                                                    @if (! empty($route['reasons']))
+                                                        <div class="small text-muted">{{ implode(' · ', $route['reasons']) }}</div>
+                                                    @endif
+                                                </td>
                                                 <td>
                                                     @if ($route['source'] === 'rule')
                                                         <div class="fw-semibold">{{ __('app.admin.approval_routing.simulator_sources.rule') }}</div>
                                                         <div class="small text-muted">{{ $route['rule_name'] }}</div>
+                                                    @elseif ($route['source'] === 'location_support')
+                                                        {{ __('app.routing.location_support') }}
                                                     @elseif ($route['source'] === 'draft')
                                                         <div class="fw-semibold">{{ __('app.admin.approval_routing.simulator_sources.draft') }}</div>
                                                         <div class="small text-muted">{{ $route['rule_name'] }}</div>
@@ -393,7 +407,7 @@
                                     @foreach ($simulationChanges['added'] as $route)
                                         <tr>
                                             <td>{{ __('app.admin.approval_routing.simulator_change_labels.added') }}</td>
-                                            <td>{{ __('app.applications.required_approval_options.'.$route['approval_code']) }}</td>
+                                            <td>{{ $route['source'] === 'location_support' ? __('app.routing.location_support') : __('app.applications.required_approval_options.'.$route['approval_code']) }}</td>
                                             <td>{{ __('app.dashboard.not_available') }}</td>
                                             <td>{{ $route['target_entity_name'] ?? __('app.admin.approval_routing.simulator_no_target') }}<br><span class="text-muted small">{{ __('app.admin.approval_routing.simulator_sources.'.$route['source']) }}</span></td>
                                         </tr>
@@ -401,7 +415,7 @@
                                     @foreach ($simulationChanges['removed'] as $route)
                                         <tr>
                                             <td>{{ __('app.admin.approval_routing.simulator_change_labels.removed') }}</td>
-                                            <td>{{ __('app.applications.required_approval_options.'.$route['approval_code']) }}</td>
+                                            <td>{{ $route['source'] === 'location_support' ? __('app.routing.location_support') : __('app.applications.required_approval_options.'.$route['approval_code']) }}</td>
                                             <td>{{ $route['target_entity_name'] ?? __('app.admin.approval_routing.simulator_no_target') }}<br><span class="text-muted small">{{ __('app.admin.approval_routing.simulator_sources.'.$route['source']) }}</span></td>
                                             <td>{{ __('app.dashboard.not_available') }}</td>
                                         </tr>

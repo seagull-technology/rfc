@@ -7,12 +7,15 @@ use App\Models\ApprovalRoutingRule;
 use App\Models\Entity;
 use App\Models\FormLookupOption;
 use App\Support\ApplicationWorkflowRegistry;
+use App\Support\ApprovalRoutingConditionLabels;
 use App\Support\LocationSupportRequirements;
-use Illuminate\Support\Arr;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 
 class ApprovalRoutingService
 {
+    public const GENERAL_FLAGS = ['work_content_confirmed', 'cast_crew', 'safety_guidelines'];
+
     /**
      * @return Collection<int, array{approval_code:string,target_entity_id:int|null,approval_routing_rule_id:int|null}>
      */
@@ -43,6 +46,7 @@ class ApprovalRoutingService
                 'approval_label' => __('app.applications.required_approval_options.'.((string) $rule->approval_code)),
                 'target_entity_id' => $rule->target_entity_id,
                 'target_entity_name' => $rule->targetEntity?->displayName(),
+                'target_entity_code' => $rule->targetEntity?->code,
                 'conditions' => (array) ($rule->conditions ?? []),
             ])
             ->values();
@@ -62,8 +66,9 @@ class ApprovalRoutingService
             ->orderBy('id')
             ->get();
 
+        $signals = $this->signals($application);
         $matchingActiveRules = $activeRules
-            ->filter(fn (ApprovalRoutingRule $rule): bool => $this->matchesRule($rule, $application))
+            ->filter(fn (ApprovalRoutingRule $rule): bool => $this->matchesSignals($rule->conditions ?? [], $signals))
             ->values();
 
         $requiredApprovals = $matchingActiveRules
@@ -73,7 +78,7 @@ class ApprovalRoutingService
             ->unique()
             ->values();
 
-        if ($draftRule && $this->matchesConditions($draftRule['conditions'], $application)) {
+        if ($draftRule && $this->matchesSignals($draftRule['conditions'], $signals)) {
             $requiredApprovals = $requiredApprovals
                 ->push((string) $draftRule['approval_code'])
                 ->unique()
@@ -84,9 +89,8 @@ class ApprovalRoutingService
             ->groupBy('approval_code');
 
         $configuredRoutes = $requiredApprovals
-            ->flatMap(function (string $approvalCode) use ($application, $rules, $draftRule): Collection {
+            ->flatMap(function (string $approvalCode) use ($signals, $rules, $draftRule): Collection {
                 $matchingRules = collect($rules->get($approvalCode, []))
-                    ->filter(fn (ApprovalRoutingRule $rule): bool => $this->matchesRule($rule, $application))
                     ->map(fn (ApprovalRoutingRule $rule): array => [
                         'approval_code' => $approvalCode,
                         'target_entity_id' => $rule->target_entity_id,
@@ -94,6 +98,7 @@ class ApprovalRoutingService
                         'rule_name' => $rule->name,
                         'priority' => (int) $rule->priority,
                         'source' => 'rule',
+                        'reasons' => $this->reasons($rule->conditions, $signals),
                         'target_entity_name' => $rule->targetEntity?->displayName(),
                     ])
                     ->values();
@@ -101,7 +106,7 @@ class ApprovalRoutingService
                 if (
                     $draftRule
                     && $draftRule['approval_code'] === $approvalCode
-                    && $this->matchesConditions($draftRule['conditions'], $application)
+                    && $this->matchesSignals($draftRule['conditions'], $signals)
                 ) {
                     $matchingRules->push([
                         'approval_code' => $approvalCode,
@@ -110,6 +115,7 @@ class ApprovalRoutingService
                         'rule_name' => $draftRule['name'],
                         'priority' => $draftRule['priority'],
                         'source' => 'draft',
+                        'reasons' => $this->reasons($draftRule['conditions'], $signals),
                         'target_entity_name' => $draftRule['target_entity_name'],
                     ]);
                 }
@@ -139,6 +145,50 @@ class ApprovalRoutingService
             ->values();
     }
 
+    /** RFC decisions are scoped to one application. The simulator still shows the automatic rules. */
+    public function letterRoutes(Application $application): Collection
+    {
+        $choices = (array) data_get($application->metadata, 'requirements.recipient_choices', []);
+        $routes = $this->explainRoutesForApplication($application)
+            ->reject(fn (array $route) => ($choices[$route['target_entity_id']] ?? null) === 'exclude')
+            ->unique('target_entity_id')->values();
+
+        $manual = array_keys(array_filter($choices, fn ($choice) => $choice === 'include'));
+        $missing = array_diff($manual, $routes->pluck('target_entity_id')->all());
+        if ($missing) {
+            foreach ($this->availableAuthorities()->whereKey($missing)->get() as $entity) {
+                $routes->push([
+                    'approval_code' => $entity->authorityApprovalCodes()[0] ?? 'manual__'.$entity->getKey(),
+                    'target_entity_id' => $entity->getKey(),
+                    'target_entity_name' => $entity->displayName(),
+                    'approval_routing_rule_id' => null,
+                    'source' => 'manual',
+                    'reasons' => [__('app.routing.manual')],
+                ]);
+            }
+        }
+
+        return $routes;
+    }
+
+    public function availableAuthorities(): Builder
+    {
+        return Entity::query()->where('status', 'active')
+            ->whereHas('group', fn ($query) => $query->where('code', 'authorities'));
+    }
+
+    public function withLetterTargets(array $metadata, Collection $targets): array
+    {
+        data_set($metadata, 'requirements.required_approvals',
+            $targets->pluck('approval_code')->filter()->unique()->values()->all());
+        data_set($metadata, 'requirements.official_book_targets',
+            $targets->map(fn (array $target) => array_intersect_key($target, array_flip([
+                'approval_code', 'target_entity_id', 'target_entity_name',
+            ])))->values()->all());
+
+        return $metadata;
+    }
+
     public function matchesRule(ApprovalRoutingRule $rule, Application $application): bool
     {
         return $this->matchesConditions((array) ($rule->conditions ?? []), $application);
@@ -149,46 +199,67 @@ class ApprovalRoutingService
      */
     public function matchesConditions(array $conditions, Application $application): bool
     {
-        if (! $this->conditionsHaveValues($conditions)) {
-            return false;
-        }
-
-        return $this->matchesConditionList(
-            $conditions,
-            'project_nationalities',
-            $this->projectNationalityConditionValues($application->projectNationalityCodes()),
-        ) && $this->matchesConditionList(
-            $conditions,
-            'work_categories',
-            (string) $application->work_category,
-        ) && $this->matchesConditionList(
-            $conditions,
-            'release_methods',
-            (string) $application->release_method,
-        ) && $this->matchesConditionValues(
-            $conditions,
-            'annex_flags',
-            $this->annexFlagsForApplication($application),
-        ) && $this->matchesConditionValues(
-            $conditions,
-            'governorates',
-            $this->governoratesForApplication($application),
-        );
+        return $this->matchesSignals($conditions, $this->signals($application));
     }
 
-    /**
-     * @param  array<string, mixed>  $conditions
-     */
-    private function matchesConditionList(array $conditions, string $key, string|array|null $value): bool
+    private function signals(Application $application): array
     {
-        return $this->matchesConditionValues(
-            $conditions,
-            $key,
-            collect((array) $value)
-                ->filter(fn ($item): bool => filled($item))
-                ->map(fn ($item): string => (string) $item)
-                ->all(),
-        );
+        return [
+            'project_nationalities' => $this->projectNationalityConditionValues($application->projectNationalityCodes()),
+            'work_categories' => array_filter([(string) $application->work_category]),
+            'release_methods' => array_filter([(string) $application->release_method]),
+            'annex_flags' => $this->annexFlagsForApplication($application),
+            'governorates' => $this->governoratesForApplication($application),
+        ];
+    }
+
+    public static function specificOrGeneral(array $flags): array
+    {
+        // Routine paperwork must never substitute for a specific trigger.
+        return array_values(array_diff($flags, self::GENERAL_FLAGS) ?: $flags);
+    }
+
+    private function matchesSignals(array $conditions, array $signals): bool
+    {
+        $configured = false;
+        foreach ($signals as $key => $actual) {
+            $wanted = array_filter((array) ($conditions[$key] ?? []), 'filled');
+            if (! $wanted) {
+                continue;
+            }
+            $configured = true;
+            if ($key === 'annex_flags') {
+                if (data_get($conditions, 'annex_match.0') === 'all') {
+                    if (array_diff($wanted, $actual)) {
+                        return false;
+                    }
+
+                    continue;
+                }
+                $wanted = self::specificOrGeneral($wanted);
+            }
+            if (! array_intersect($wanted, $actual)) {
+                return false;
+            }
+        }
+
+        return $configured;
+    }
+
+    private function reasons(array $conditions, array $signals): array
+    {
+        $labels = [];
+        foreach ($signals as $key => $actual) {
+            $wanted = (array) ($conditions[$key] ?? []);
+            if ($key === 'annex_flags' && data_get($conditions, 'annex_match.0') !== 'all') {
+                $wanted = self::specificOrGeneral($wanted);
+            }
+            foreach (array_intersect($wanted, $actual) as $match) {
+                $labels[] = ApprovalRoutingConditionLabels::label($key, $match);
+            }
+        }
+
+        return $labels;
     }
 
     /**
@@ -214,30 +285,6 @@ class ApprovalRoutingService
         }
 
         return array_values(array_unique($values));
-    }
-
-    /**
-     * @param  array<string, mixed>  $conditions
-     * @param  array<int, string>  $values
-     */
-    private function matchesConditionValues(array $conditions, string $key, array $values): bool
-    {
-        $allowed = collect((array) data_get($conditions, $key, []))
-            ->filter(fn ($item): bool => filled($item))
-            ->map(fn ($item): string => (string) $item)
-            ->values();
-
-        if ($allowed->isEmpty()) {
-            return true;
-        }
-
-        $actualValues = collect($values)
-            ->filter(fn ($item): bool => filled($item))
-            ->map(fn ($item): string => (string) $item)
-            ->unique()
-            ->values();
-
-        return $actualValues->intersect($allowed)->isNotEmpty();
     }
 
     /**
@@ -396,15 +443,6 @@ class ApprovalRoutingService
     }
 
     /**
-     * @param  array<string, mixed>  $conditions
-     */
-    private function conditionsHaveValues(array $conditions): bool
-    {
-        return collect(Arr::dot($conditions))
-            ->contains(fn ($value): bool => filled($value));
-    }
-
-    /**
      * @param  array<string, mixed>  $values
      */
     private function hasFilledValues(array $values): bool
@@ -492,6 +530,7 @@ class ApprovalRoutingService
                 'rule_name' => null,
                 'priority' => null,
                 'source' => 'location_support',
+                'reasons' => [__('app.routing.location_support')],
                 'target_entity_name' => $entity->displayName(),
             ])
             ->values();

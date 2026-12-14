@@ -20,15 +20,16 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 
 class ApprovalRoutingRuleController extends Controller
 {
     public function __construct(
         private readonly ApprovalRoutingService $approvalRoutingService,
-    ) {
-    }
+    ) {}
 
     public function index(Request $request): View
     {
@@ -258,6 +259,7 @@ class ApprovalRoutingRuleController extends Controller
             'draft.conditions.work_categories.*' => [Rule::in($workCategoryCodes)],
             'draft.conditions.release_methods' => ['nullable', 'array'],
             'draft.conditions.release_methods.*' => [Rule::in($releaseMethodCodes)],
+            'draft.conditions.annex_match' => ['nullable', Rule::in(['any', 'all'])],
             'draft.conditions.annex_flags' => ['nullable', 'array'],
             'draft.conditions.annex_flags.*' => [Rule::in($this->annexFlagCodes())],
             'draft.conditions.governorates' => ['nullable', 'array'],
@@ -501,6 +503,7 @@ class ApprovalRoutingRuleController extends Controller
             'conditions.work_categories.*' => [Rule::in($workCategoryCodes)],
             'conditions.release_methods' => ['nullable', 'array'],
             'conditions.release_methods.*' => [Rule::in($releaseMethodCodes)],
+            'conditions.annex_match' => ['nullable', Rule::in(['any', 'all'])],
             'conditions.annex_flags' => ['nullable', 'array'],
             'conditions.annex_flags.*' => [Rule::in($this->annexFlagCodes())],
             'conditions.governorates' => ['nullable', 'array'],
@@ -531,7 +534,7 @@ class ApprovalRoutingRuleController extends Controller
     }
 
     /**
-     * @return \Illuminate\Support\Collection<int, Entity>
+     * @return Collection<int, Entity>
      */
     private function authorityEntities()
     {
@@ -715,7 +718,7 @@ class ApprovalRoutingRuleController extends Controller
     }
 
     /**
-     * @return \Illuminate\Support\Collection<int, User>
+     * @return Collection<int, User>
      */
     private function auditUsers()
     {
@@ -927,7 +930,7 @@ class ApprovalRoutingRuleController extends Controller
             });
 
         if ($duplicateExists) {
-            throw \Illuminate\Validation\ValidationException::withMessages([
+            throw ValidationException::withMessages([
                 'approval_code' => __('app.admin.approval_routing.duplicate_active_rule'),
             ]);
         }
@@ -946,6 +949,13 @@ class ApprovalRoutingRuleController extends Controller
             ->all();
 
         $normalized['annex_flags'] = $this->normalizeAnnexFlagConditions($normalized['annex_flags'] ?? []);
+
+        $mode = head((array) ($conditions['annex_match'] ?? []));
+        if ($mode === 'all' && count($normalized['annex_flags']) > 1) {
+            $normalized['annex_match'] = ['all'];
+        } else {
+            $normalized['annex_flags'] = ApprovalRoutingService::specificOrGeneral($normalized['annex_flags']);
+        }
 
         return $normalized;
     }
@@ -1010,7 +1020,7 @@ class ApprovalRoutingRuleController extends Controller
      */
     private function conditionsOverlap(array $leftConditions, array $rightConditions): bool
     {
-        foreach (array_keys($leftConditions) as $key) {
+        foreach (array_diff(array_keys($leftConditions), ['annex_match']) as $key) {
             if (! $this->dimensionOverlaps($leftConditions[$key] ?? [], $rightConditions[$key] ?? [])) {
                 return false;
             }
@@ -1025,7 +1035,23 @@ class ApprovalRoutingRuleController extends Controller
      */
     private function conditionsContain(array $containerConditions, array $containedConditions): bool
     {
-        foreach (array_keys($containerConditions) as $key) {
+        foreach (array_diff(array_keys($containerConditions), ['annex_match']) as $key) {
+            if ($key === 'annex_flags' && $containerConditions[$key] && $containedConditions[$key]) {
+                if (isset($containerConditions['annex_match'])) {
+                    if (! isset($containedConditions['annex_match']) || array_diff($containerConditions[$key], $containedConditions[$key])) {
+                        return false;
+                    }
+
+                    continue;
+                }
+                if (isset($containedConditions['annex_match'])) {
+                    if (! array_intersect($containerConditions[$key], $containedConditions[$key])) {
+                        return false;
+                    }
+
+                    continue;
+                }
+            }
             if (! $this->dimensionContains($containerConditions[$key] ?? [], $containedConditions[$key] ?? [])) {
                 return false;
             }
@@ -1097,9 +1123,9 @@ class ApprovalRoutingRuleController extends Controller
     }
 
     /**
-     * @param  \Illuminate\Support\Collection<int, array{approval_code:string,target_entity_id:int|null,approval_routing_rule_id:int|null,rule_name:?string,priority:?int,source:string,target_entity_name:?string}>  $currentRoutes
-     * @param  \Illuminate\Support\Collection<int, array{approval_code:string,target_entity_id:int|null,approval_routing_rule_id:int|null,rule_name:?string,priority:?int,source:string,target_entity_name:?string}>  $draftRoutes
-     * @return array{added:\Illuminate\Support\Collection,removed:\Illuminate\Support\Collection,changed:\Illuminate\Support\Collection,unchanged:\Illuminate\Support\Collection}
+     * @param  Collection<int, array{approval_code:string,target_entity_id:int|null,approval_routing_rule_id:int|null,rule_name:?string,priority:?int,source:string,target_entity_name:?string}>  $currentRoutes
+     * @param  Collection<int, array{approval_code:string,target_entity_id:int|null,approval_routing_rule_id:int|null,rule_name:?string,priority:?int,source:string,target_entity_name:?string}>  $draftRoutes
+     * @return array{added:Collection,removed:Collection,changed:Collection,unchanged:Collection}
      */
     private function compareSimulationRoutes($currentRoutes, $draftRoutes): array
     {
@@ -1163,8 +1189,8 @@ class ApprovalRoutingRuleController extends Controller
     }
 
     /**
-     * @param  \Illuminate\Support\Collection<int, ApprovalRoutingRule>  $rules
-     * @return \Illuminate\Support\Collection<int, array{type:string,approval_code:string,target_entity_name:string,primary_rule:ApprovalRoutingRule,secondary_rule:ApprovalRoutingRule}>
+     * @param  Collection<int, ApprovalRoutingRule>  $rules
+     * @return Collection<int, array{type:string,approval_code:string,target_entity_name:string,primary_rule:ApprovalRoutingRule,secondary_rule:ApprovalRoutingRule}>
      */
     private function buildConflictReport($rules)
     {
@@ -1255,7 +1281,7 @@ class ApprovalRoutingRuleController extends Controller
     }
 
     /**
-     * @return \Illuminate\Support\Collection<int, array{type:string,approval_code:string,target_entity_name:string,primary_rule:ApprovalRoutingRule,secondary_rule:ApprovalRoutingRule,role:string,other_rule:ApprovalRoutingRule}>
+     * @return Collection<int, array{type:string,approval_code:string,target_entity_name:string,primary_rule:ApprovalRoutingRule,secondary_rule:ApprovalRoutingRule,role:string,other_rule:ApprovalRoutingRule}>
      */
     private function relatedConflictFindings(ApprovalRoutingRule $rule)
     {
@@ -1276,8 +1302,8 @@ class ApprovalRoutingRuleController extends Controller
     }
 
     /**
-     * @param  \Illuminate\Support\Collection<int, ApprovalRoutingRule>  $rules
-     * @return \Illuminate\Support\Collection<int, array{total:int,pending:int,in_review:int,approved:int,rejected:int,last_used_at:?string}>
+     * @param  Collection<int, ApprovalRoutingRule>  $rules
+     * @return Collection<int, array{total:int,pending:int,in_review:int,approved:int,rejected:int,last_used_at:?string}>
      */
     private function usageStatsForRules($rules)
     {
@@ -1316,8 +1342,8 @@ class ApprovalRoutingRuleController extends Controller
     }
 
     /**
-     * @param  \Illuminate\Support\Collection<int, ApprovalRoutingRule>  $rules
-     * @param  \Illuminate\Support\Collection<int, array{total:int,pending:int,in_review:int,approved:int,rejected:int,last_used_at:?string}>  $usageStats
+     * @param  Collection<int, ApprovalRoutingRule>  $rules
+     * @param  Collection<int, array{total:int,pending:int,in_review:int,approved:int,rejected:int,last_used_at:?string}>  $usageStats
      * @return array{total_routed:int,rules_used:int,unused_active_rules:int,top_rule:?ApprovalRoutingRule,top_rule_total:int}
      */
     private function usageSummaryForRules($rules, $usageStats): array
@@ -1342,9 +1368,9 @@ class ApprovalRoutingRuleController extends Controller
     }
 
     /**
-     * @param  \Illuminate\Support\Collection<int, ApprovalRoutingRule>  $rules
-     * @param  \Illuminate\Support\Collection<int, array{total:int,pending:int,in_review:int,approved:int,rejected:int,last_used_at:?string}>  $usageStats
-     * @return \Illuminate\Support\Collection<int, array{type:string,rule:ApprovalRoutingRule,usage:array{total:int,pending:int,in_review:int,approved:int,rejected:int,last_used_at:?string}}>
+     * @param  Collection<int, ApprovalRoutingRule>  $rules
+     * @param  Collection<int, array{total:int,pending:int,in_review:int,approved:int,rejected:int,last_used_at:?string}>  $usageStats
+     * @return Collection<int, array{type:string,rule:ApprovalRoutingRule,usage:array{total:int,pending:int,in_review:int,approved:int,rejected:int,last_used_at:?string}}>
      */
     private function cleanupCandidatesForRules($rules, $usageStats, string $filter = 'all')
     {
@@ -1418,7 +1444,7 @@ class ApprovalRoutingRuleController extends Controller
     }
 
     /**
-     * @return \Illuminate\Support\Collection<int, ApprovalRoutingRule>
+     * @return Collection<int, ApprovalRoutingRule>
      */
     private function rulesForConflictAnalysis(?ApprovalRoutingRule $focusRule = null)
     {

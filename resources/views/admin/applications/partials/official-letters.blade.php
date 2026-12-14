@@ -1,6 +1,8 @@
 @php
     $letters = collect($officialLetters ?? []);
     $officialLetterApprovals = collect($officialLetterApprovals ?? []);
+    $reasons = $officialLetterApprovals->pluck('reasons', 'target_entity_id');
+    $recipientOptions = $recipientOptions ?? collect();
     $mode = $mode ?? 'issue';
     $isDirectoryMode = $mode === 'directory';
     $letterDomScope = $isDirectoryMode ? 'Directory' : '';
@@ -62,13 +64,58 @@
         </div>
     </div>
     <div class="card-body">
+        @if (data_get($application->metadata, 'requirements.review_forest_authority'))
+            <div class="alert alert-warning">{{ __('app.routing.forest_review') }}</div>
+        @endif
+        @if ($recipientOptions->isNotEmpty())
+            @php
+                $draftIds = $letters->where('recipient_type', 'authority')->pluck('target_entity_id');
+                $sentIds = $letters->where('status', 'issued')->pluck('target_entity_id')
+                    ->merge($application->authorityApprovals->pluck('entity_id'));
+            @endphp
+            <details class="border rounded p-3 mb-3">
+                <summary class="fw-semibold">{{ __('app.routing.manage') }}</summary>
+                <p class="small text-muted mt-2">{{ __('app.routing.manage_help') }}</p>
+                @foreach (['include', 'exclude'] as $choice)
+                    @php
+                        $options = $recipientOptions->reject(fn ($entity) => $sentIds->contains($entity->id))
+                            ->filter(fn ($entity) => $draftIds->contains($entity->id) === ($choice === 'exclude'));
+                    @endphp
+                    @if ($options->isNotEmpty())
+                        <form method="POST" action="{{ route('admin.applications.official-letters.recipients', $application) }}" class="row g-2 align-items-end mt-2">
+                            @csrf
+                            <input type="hidden" name="choice" value="{{ $choice }}">
+                            <label class="col-md-5">
+                                {{ __('app.routing.'.$choice) }}
+                                <select class="form-select" name="entity_id" required>
+                                    <option value="">{{ __('app.admin.select_placeholder') }}</option>
+                                    @foreach ($options as $option)
+                                        <option value="{{ $option->id }}">{{ $option->displayName() }}</option>
+                                    @endforeach
+                                </select>
+                            </label>
+                            <label class="col-md-4">
+                                {{ __('app.routing.reason') }}
+                                <input class="form-control" name="reason" required maxlength="300">
+                            </label>
+                            <div class="col-md-3">
+                                <button class="btn btn-outline-{{ $choice === 'include' ? 'primary' : 'danger' }}" type="submit">{{ __('app.routing.'.$choice) }}</button>
+                            </div>
+                        </form>
+                    @endif
+                @endforeach
+            </details>
+        @endif
         @if ($isDirectoryMode)
             <div class="official-letter-directory">
                 @forelse ($groupedLetters as $group)
                     <div class="official-letter-entity-card bg-light">
                         <div class="d-flex align-items-center gap-3">
                             <img src="{{ $group['avatar'] }}" alt="" class="official-letter-entity-avatar">
-                            <h5 class="mb-0">{{ $group['entity_name'] }}</h5>
+                            <div>
+                                <h5 class="mb-0">{{ $group['entity_name'] }}</h5>
+                                <small class="text-muted">{{ implode(' · ', $reasons->get($group['letters']->first()->target_entity_id) ?? []) }}</small>
+                            </div>
                         </div>
                         <hr>
 
@@ -148,7 +195,10 @@
                                 $letterIsSent = $letter->status === 'issued';
                             @endphp
                             <tr>
-                                <td>{{ $letter->recipientDisplayName() }}</td>
+                                <td>
+                                    {{ $letter->recipientDisplayName() }}
+                                    <div class="text-muted small">{{ implode(' · ', $reasons->get($letter->target_entity_id) ?? []) }}</div>
+                                </td>
                                 <td>{{ $letter->serial_number ?: __('app.dashboard.not_available') }}</td>
                                 <td>{{ $letter->subject }}</td>
                                 <td>{{ $letter->letter_date?->format('Y-m-d') ?: __('app.dashboard.not_available') }}</td>

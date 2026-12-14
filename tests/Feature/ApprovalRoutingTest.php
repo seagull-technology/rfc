@@ -27,6 +27,98 @@ class ApprovalRoutingTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_general_forms_cannot_trigger_school_letters_and_the_mode_is_not_a_trigger(): void
+    {
+        $routing = app(ApprovalRoutingService::class);
+        $location = ['governorate' => 'amman', 'location_type' => 'public_locations'];
+        $annex = ['cast_crew' => [['name' => 'Crew']], 'work_content_summary' => ['confirmed' => true]];
+        $request = new Application(['metadata' => ['annex' => $annex + ['filming_locations' => [$location]]]]);
+        $school = ['annex_flags' => ['cast_crew', 'work_content_confirmed', 'location_type_schools']];
+        $this->assertFalse($routing->matchesConditions($school, $request));
+        $this->assertFalse($routing->matchesConditions(['annex_match' => ['all']], $request));
+        $this->assertTrue($routing->matchesConditions(['annex_flags' => ['filming_locations'], 'governorates' => ['amman']], $request));
+        $this->assertFalse($routing->matchesConditions(['annex_flags' => ['filming_locations'], 'governorates' => ['aqaba']], $request));
+        $location['location_type'] = 'schools';
+        $request->metadata = ['annex' => ['filming_locations' => [$location]]];
+        $this->assertTrue($routing->matchesConditions($school, $request));
+        $school['annex_match'] = ['all'];
+        $this->assertFalse($routing->matchesConditions($school, $request));
+        $request->metadata = ['annex' => $annex + ['filming_locations' => [$location]]];
+        $this->assertTrue($routing->matchesConditions($school, $request));
+    }
+
+    public function test_and_mode_persists_and_is_visible_in_editor_and_index(): void
+    {
+        $this->refreshApplicationWithLocale('en');
+        $this->seed(AccessControlSeeder::class);
+        $admin = User::where('email', 'superadmin@rfc.local')->firstOrFail();
+        $rule = [
+            'name' => 'Require both forms', 'request_type' => 'application', 'priority' => 7, 'is_active' => 1,
+            'target_entity_id' => Entity::where('code', 'greater-amman-municipality')->firstOrFail()->id,
+            'approval_code' => 'municipalities',
+            'conditions' => ['annex_match' => 'all', 'annex_flags' => ['cast_crew', 'governmental_scenes']],
+        ];
+        $this->actingAs($admin)->post(route('admin.approval-routing.store'), $rule)->assertSessionHasNoErrors();
+        $saved = ApprovalRoutingRule::where('name', $rule['name'])->firstOrFail();
+        $this->assertSame(['all'], $saved->conditions['annex_match']);
+        $this->get(route('admin.approval-routing.edit', $saved))->assertOk()->assertSee('value="all" selected', false);
+        $this->get(route('admin.approval-routing.index'))->assertOk()->assertSeeText(__('app.routing.all'));
+        $rule['conditions']['annex_match'] = 'any';
+        $this->post(route('admin.approval-routing.store'), $rule)->assertSessionHasNoErrors();
+        $this->assertSame(['governmental_scenes'], ApprovalRoutingRule::latest('id')->first()->conditions['annex_flags']);
+    }
+
+    public function test_rfc_can_exclude_restore_and_add_recipients_without_sending_or_losing_edits(): void
+    {
+        $this->refreshApplicationWithLocale('en');
+        $this->seed(AccessControlSeeder::class);
+        [$applicant, $entity] = $this->createApplicantContext();
+        $admin = User::where('email', 'superadmin@rfc.local')->firstOrFail();
+        $authority = Entity::where('code', 'greater-amman-municipality')->firstOrFail();
+        $extra = Entity::where('code', 'jordan-customs')->firstOrFail();
+        $application = Application::create([
+            'code' => 'REQ-ROUTE-DRAFT', 'entity_id' => $entity->id, 'submitted_by_user_id' => $applicant->id,
+            'project_name' => 'Draft routing', 'project_nationality' => 'jordanian', 'work_category' => 'feature_film',
+            'release_method' => 'cinema', 'planned_start_date' => now(), 'planned_end_date' => now()->addDay(),
+            'project_summary' => 'Routing test', 'status' => 'under_review', 'current_stage' => 'rfc_facilitation',
+            'metadata' => ['rfc_decision' => ['status' => 'accepted', 'official_books_prepared_at' => now()->toISOString()],
+                'annex' => ['filming_locations' => [['governorate' => 'amman', 'location_type' => 'public_locations']]]],
+        ]);
+        ApprovalRoutingRule::create([
+            'request_type' => 'application', 'approval_code' => 'municipalities', 'priority' => 1, 'is_active' => true,
+            'target_entity_id' => $authority->id, 'name' => 'Local routing',
+            'conditions' => ['governorates' => ['amman'], 'annex_flags' => ['filming_locations']],
+        ]);
+        $url = route('admin.applications.official-letters.recipients', $application);
+        $detail = route('admin.applications.show', $application);
+        $include = ['choice' => 'include', 'entity_id' => $authority->id, 'reason' => 'Location review'];
+        $exclude = array_merge($include, ['choice' => 'exclude']);
+        $this->actingAs($applicant)->post($url, $include)->assertForbidden();
+        $this->actingAs($admin)->post($url, array_merge($include, ['entity_id' => $entity->id]))->assertNotFound();
+        $this->post($url, $include)->assertRedirect($detail);
+        $letter = $application->officialLetters()->sole();
+        $letter->update(['body' => 'Preserve this wording.']);
+        $this->get($detail)->assertOk()->assertSeeText(__('app.routing.manage'))->assertSeeText('Amman');
+        $this->post($url, $exclude)->assertRedirect($detail);
+        $this->get($detail)->assertOk()->assertDontSee('Preserve this wording.');
+        $this->post(route('admin.applications.official-letters.send', [$application, $letter]))->assertStatus(409);
+        $this->get(route('admin.applications.official-letters.print', [$application, $letter]))->assertStatus(409);
+        $this->assertTrue($application->refresh()->excludesLetter($letter));
+        $this->post($url, $include)->assertRedirect($detail);
+        $this->get(route('admin.approval-routing.simulator', ['application_id' => $application->id]))
+            ->assertOk()->assertSee('draft[conditions][annex_match]', false);
+        $this->assertSame($letter->serial_number, $application->officialLetters()->sole()->serial_number);
+        $this->assertSame('Preserve this wording.', $letter->fresh()->body);
+        $this->post($url, array_merge($include, ['entity_id' => $extra->id]))->assertRedirect($detail);
+        $this->assertCount(2, $application->officialLetters()->where('status', 'draft')->get());
+        $this->assertCount(0, $application->authorityApprovals);
+        $this->assertCount(4, $application->statusHistory);
+        $this->get($detail)->assertOk()->assertSeeText(__('app.routing.manual'));
+        $this->post(route('admin.applications.official-letters.send', [$application, $letter]))->assertRedirect($detail);
+        $this->post($url, $exclude)->assertStatus(409);
+        $this->assertSame('issued', $letter->refresh()->status);
+    }
+
     public function test_super_admin_can_create_approval_routing_rule_from_admin_panel(): void
     {
         $this->refreshApplicationWithLocale('en');
