@@ -14,7 +14,8 @@
 
 <tr>
     <td>
-        <div class="application-location-card" data-filming-location-card>
+        <div class="application-location-card" data-filming-location-card
+             data-amman-values="{{ json_encode(\Illuminate\Support\Arr::only($row, ['venue_number', 'amman_start', 'amman_end'])) }}">
             <input type="hidden" name="filming_locations[{{ $index }}][location_key]" value="{{ $locationKey }}" data-location-key>
             <div class="application-location-card__header">
                 <h5 class="mb-0">{{ __('app.applications.location_number', ['number' => '']) }}<span class="row-number">{{ $rowNumber ?? $loop->iteration ?? ((int) $index + 1) }}</span></h5>
@@ -45,6 +46,9 @@
                                 <option value="{{ $selectedLocationType }}" selected>{{ \App\Models\FilmingLocationType::labelFor($selectedLocationType) }}</option>
                             @endif
                             @foreach ($rowLocationTypeOptions as $locationType)
+                                @continue($selectedLocationType !== $locationType->code && in_array($locationType->code, ['schools', 'universities'], true)
+                                    && $rowLocationTypeOptions->contains('code', 'government_'.$locationType->code)
+                                    && $rowLocationTypeOptions->contains('code', 'private_'.$locationType->code))
                                 <option value="{{ $locationType->code }}" @selected($selectedLocationType === $locationType->code)>{{ $locationType->displayName() }}</option>
                             @endforeach
                         </select>
@@ -70,6 +74,9 @@
                         <label class="form-label">{{ __('app.scouting.end_date') }} <span class="text-danger">*</span></label>
                         <input type="date" class="form-control" name="filming_locations[{{ $index }}][end_date]" value="{{ $locationEndDate }}" @if (filled($locationStartDate)) min="{{ $locationStartDate }}" @endif data-location-end-date required>
                     </div>
+                    @include('applications.partials.site-scopes', [
+                        'scopeIndex' => $index, 'governorateCode' => $selectedGovernorate, 'selectedScopes' => $row['site_scopes'] ?? [],
+                    ])
                 </div>
                 @foreach ($selectedSpecialLocationRequirements as $preservedSpecialRequirement)
                     <input type="hidden" name="filming_locations[{{ $index }}][special_requirements][]" value="{{ $preservedSpecialRequirement }}">

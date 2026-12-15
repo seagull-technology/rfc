@@ -1204,7 +1204,7 @@ class EntityManagementController extends Controller
      */
     private function approvalRoutingApprovalCodes(): array
     {
-        return ['public_security', 'digital_economy', 'environment', 'municipalities', 'airports', 'drones', 'heritage', 'customs', 'military_border'];
+        return array_keys(__('app.applications.required_approval_options'));
     }
 
     /**

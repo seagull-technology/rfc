@@ -501,7 +501,8 @@
             const selected = (name) => Array.from(form.elements.namedItem(name)?.selectedOptions || [], option => option.value).filter(Boolean);
             const nationalities = selected("project_nationalities[]");
             if (nationalities.some(code => code !== "jordanian")) nationalities.push("international");
-            const flags = new Set();
+            const flags = new Set(["all_productions"]);
+            const sites = new Map();
             const governors = new Set();
             const support = new Map();
             const equipment = { classification: "category", shipping_method: "shipping_method", entry_point: "entry_point", customs_center: "entry_point" };
@@ -521,9 +522,20 @@
                     if (name.endsWith("[governorate]")) governors.add(value);
                     if (name.endsWith("[location_type]")) flags.add("location_type_" + value);
                 }
-                const row = name.match(/^imported_equipment\[[^\]]+\]\[(classification|shipping_method|entry_point|customs_center|name|description)\]$/);
+                const site = name.match(/^filming_locations\[([^\]]+)\]\[(location_type|site_scopes)\](?:\[\])?$/);
+                if (site) {
+                    const prefix = site[2] === "site_scopes" ? "site_" : "location_type_";
+                    const area = form.elements.namedItem("filming_locations[" + site[1] + "][governorate]")?.value;
+                    if (!sites.has(area)) sites.set(area, new Set());
+                    sites.get(area).add(prefix + value);
+                    flags.add(prefix + value);
+                }
+                const row = name.match(/^imported_equipment\[[^\]]+\]\[(classification|shipping_method|entry_point|customs_center|name|description|item|serial_number|shipping_company_name|invoice_number|bill_of_lading_number|traveler_name)\]$/);
                 if (row) {
                     flags.add("imported_equipment");
+                    const group = form.elements.namedItem(name.replace(/\[[^\]]+\]$/, "[transport_group]"))?.value;
+                    if (group === "shipping") flags.add("imported_equipment_shipping_method_shipping");
+                    if (group === "traveler") flags.add("imported_equipment_shipping_method_luggage");
                     if (equipment[row[1]]) flags.add("imported_equipment_" + equipment[row[1]] + "_" + value);
                 }
                 if (/^equipment_travelers\[\d+\]\[(name|passport_number)\]$/.test(name)) flags.add("imported_equipment");
@@ -540,6 +552,9 @@
                     }
                 }
             }
+            if (flags.has("imported_equipment_shipping_method_luggage") && form.elements.namedItem("foreign_crew_luggage")?.value === "yes") {
+                flags.add("foreign_crew_luggage");
+            }
             const values = {
                 project_nationalities: new Set(nationalities),
                 work_categories: new Set(selected("work_category")),
@@ -548,22 +563,30 @@
                 annex_flags: flags,
             };
             const seen = new Set();
-            const matches = rules.filter(function (rule) {
+            const matches = [...rules].sort((a, b) =>
+                Number(a.approval_code === "information_only") - Number(b.approval_code === "information_only")
+            ).filter(function (rule) {
                 const conditions = rule.conditions || {};
                 let configured = false;
                 for (const [key, actual] of Object.entries(values)) {
                     const wanted = conditions[key] || [];
                     if (!wanted.length) continue;
                     configured = true;
+                    const present = (code) => {
+                        if (key === "annex_flags" && conditions.governorates?.length && /^(location_type_|site_)/.test(code)) {
+                            return conditions.governorates.some(area => sites.get(area)?.has(code));
+                        }
+                        return actual.has(code);
+                    };
                     if (key === "annex_flags" && conditions.annex_match?.[0] === "all") {
-                        if (!wanted.every(flag => actual.has(flag))) return false;
+                        if (!wanted.every(present)) return false;
                     } else {
                         const specific = key === "annex_flags" ? wanted.filter(flag => !general.includes(flag)) : wanted;
-                        if (!(specific.length ? specific : wanted).some(code => actual.has(code))) return false;
+                        if (!(specific.length ? specific : wanted).some(present)) return false;
                     }
                 }
                 const key = rule.target_entity_code || rule.target_entity_id;
-                if (!configured || seen.has(key)) return false;
+                if (!configured || seen.has(key) || (rule.approval_code === "information_only" && support.has(key))) return false;
                 seen.add(key);
                 return true;
             });
@@ -597,7 +620,7 @@
                     "<span>",
                     "<span class=\"fw-600 d-block\">" + escapeHtml(target) + "</span>",
                     "</span>",
-                    "<span class=\"badge bg-primary\">" + escapeHtml(statusLabel) + "</span>",
+                    "<span class=\"badge bg-primary\">" + escapeHtml(rule.approval_code === "information_only" ? preview.dataset.noticeLabel : statusLabel) + "</span>",
                 ].join("");
 
                 if (list) {

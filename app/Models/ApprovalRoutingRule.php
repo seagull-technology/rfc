@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\RfcRouting;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -49,6 +50,12 @@ class ApprovalRoutingRule extends Model
     public function authorityApprovals(): HasMany
     {
         return $this->hasMany(ApplicationAuthorityApproval::class, 'approval_routing_rule_id');
+    }
+
+    // Scouting recommendations and notices have no authority approval records.
+    public function tracksApprovals(): bool
+    {
+        return $this->request_type === 'application' && $this->approval_code !== RfcRouting::NOTICE;
     }
 
     public function localizedApproval(): string

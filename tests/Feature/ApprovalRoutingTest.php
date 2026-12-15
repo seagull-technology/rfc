@@ -13,6 +13,7 @@ use App\Models\User;
 use App\Services\ApplicationAuthorityApprovalSyncService;
 use App\Services\ApprovalRoutingService;
 use App\Services\AuthorityApprovalNotificationService;
+use App\Services\RfcRoutingInstaller;
 use App\Support\ApplicationWorkflowRegistry;
 use Database\Seeders\AccessControlSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -21,11 +22,338 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Spatie\Permission\Models\Role;
 use Spatie\Permission\PermissionRegistrar;
+use Tests\Fixtures\AmmanGovernor;
 use Tests\TestCase;
 
 class ApprovalRoutingTest extends TestCase
 {
     use RefreshDatabase;
+
+    private function installRfcRules(): void
+    {
+        $this->refreshApplicationWithLocale('en');
+        $this->seed(AccessControlSeeder::class);
+        $this->artisan('rfc:prepare-local-routing --apply')->assertSuccessful();
+    }
+
+    public function test_reviewed_routing_switch_checks_for_concurrent_edits_and_preserves_rule_history(): void
+    {
+        $this->refreshApplicationWithLocale('en');
+        $this->seed(AccessControlSeeder::class);
+        $active = ApprovalRoutingRule::where('is_active', true)->orderBy('id')->get();
+        $installer = app(RfcRoutingInstaller::class);
+        $fingerprint = hash('sha256', $active->map->getAttributes()->toJson());
+        $first = $active->first();
+        $first->update(['priority' => 456]);
+
+        try {
+            $installer->replaceReviewedRules($fingerprint);
+            $this->fail('A stale snapshot must not replace current rules.');
+        } catch (\RuntimeException $exception) {
+            $this->assertStringContainsString('changed since review', $exception->getMessage());
+        }
+
+        $this->assertTrue($first->fresh()->is_active);
+        $reviewed = ApprovalRoutingRule::where('is_active', true)->orderBy('id')->get();
+        $result = $installer->replaceReviewedRules(hash('sha256', $reviewed->map->getAttributes()->toJson()));
+        $this->assertSame(['created' => 32, 'retired' => $reviewed->count()], $result);
+        $this->assertSame(30, ApprovalRoutingRule::where('is_active', true)->where('request_type', 'application')->count());
+        $this->assertSame(2, ApprovalRoutingRule::where('is_active', true)->where('request_type', 'scouting')->count());
+        $this->assertSame($reviewed->count(), ApprovalRoutingRule::whereKey($reviewed->modelKeys())->where('is_active', false)->count());
+        $this->assertSame('deactivated', $first->audits()->latest('id')->firstOrFail()->action);
+    }
+
+    public function test_local_rfc_installation_is_repeatable_and_preserves_custom_rules(): void
+    {
+        $this->installRfcRules();
+        $this->assertSame(35, ApprovalRoutingRule::where('is_active', true)->count());
+        foreach (['dams', 'valleys', 'reserves', 'archaeological_sites'] as $type) {
+            $this->assertSame(12, \App\Models\FilmingLocationType::where('code', $type)->sole()->governorates()->count());
+        }
+        $this->assertSame(2, ApprovalRoutingRule::where('request_type', 'scouting')->count());
+        $this->assertSame(32, Entity::whereHas('group', fn ($query) => $query->where('code', 'authorities'))->count());
+        $rule = ApprovalRoutingRule::where('approval_code', 'education')->firstOrFail();
+        $rule->update(['priority' => 37, 'is_active' => false]);
+        $before = ApprovalRoutingRuleAudit::count();
+        $this->artisan('rfc:prepare-local-routing --apply')->assertSuccessful();
+        $this->assertFalse($rule->fresh()->is_active);
+        $this->assertSame(37, $rule->fresh()->priority);
+        $this->assertSame($before, ApprovalRoutingRuleAudit::count());
+        $admin = User::where('email', 'superadmin@rfc.local')->firstOrFail();
+        $this->actingAs($admin)->get(route('admin.approval-routing.index'))->assertOk()
+            ->assertSeeText('Governor of Amman')->assertDontSeeText('app.applications.required_approval_options.');
+        $this->get(route('admin.approval-routing.index', ['cleanup' => 'unused']))->assertOk()
+            ->assertViewHas('rules', fn ($rules) => $rules->every(fn ($item) => $item->tracksApprovals()));
+        $this->get(route('admin.approval-routing.edit', $rule))->assertOk()
+            ->assertSee('site_municipality')->assertSee('all_productions');
+        foreach (ApprovalRoutingRule::where('is_active', true)->get() as $entry) {
+            foreach (['en', 'ar'] as $locale) {
+                $this->assertTrue(\Illuminate\Support\Facades\Lang::hasForLocale('app.applications.required_approval_options.'.$entry->approval_code, $locale));
+            }
+        }
+    }
+
+    public function test_rfc_scoped_sites_private_locations_and_overlapping_recipients(): void
+    {
+        $this->installRfcRules();
+        $routing = app(ApprovalRoutingService::class);
+        $cases = [
+            ['amman', 'private_location', [], ['capital_governor']],
+            ['amman', 'public_locations', ['municipality'], ['capital_governor', 'municipalities']],
+            ['aqaba', 'private_location', [], []],
+            ['aqaba', 'private_location', ['wadi_rum'], ['aqaba_zone']],
+            ['aqaba', 'public_locations', ['aqaba_city', 'port_operations'], ['aqaba_zone', 'port_operations']],
+            ['aqaba', 'public_locations', ['port_development', 'aqaba_development'], ['port_development', 'aqaba_development']],
+            ['maan', 'petra', ['petra_region'], ['petra_region']],
+            ['irbid', 'archaeological_sites', ['heritage_revival'], ['heritage', 'heritage_revival']],
+            ['irbid', 'archaeological_sites', [], ['heritage']],
+            ['irbid', 'religious_sites', [], []],
+            ['irbid', 'religious_sites', ['awqaf'], ['awqaf']],
+            ['irbid', 'railway', ['hejaz'], ['hejaz']],
+            ['irbid', 'public_locations', ['works', 'culture', 'youth'], ['works', 'culture', 'youth']],
+            ['irbid', 'dams', ['water'], ['jordan_valley', 'water']],
+            ['irbid', 'valleys', [], ['jordan_valley']],
+            ['irbid', 'border_areas', [], ['military_border']],
+            ['irbid', 'government_schools', [], ['education']],
+            ['irbid', 'private_schools', [], []],
+            ['irbid', 'government_universities', [], ['higher_education']],
+            ['irbid', 'private_universities', [], []],
+            ['irbid', 'government_hospitals', [], ['health']],
+            ['irbid', 'courts', [], ['justice']],
+            ['irbid', 'palestinian_refugee_camps', [], ['palestinian_affairs']],
+            ['mafraq', 'syrian_refugee_camps', [], ['interior']],
+            ['irbid', 'reserves', [], ['conservation']],
+            ['irbid', 'public_locations', ['conservation'], ['conservation']],
+            ['irbid', 'youth_centers', [], ['youth']],
+        ];
+        foreach ($cases as [$area, $type, $scopes, $expected]) {
+            $record = new Application(['metadata' => ['annex' => ['filming_locations' => [
+                ['governorate' => $area, 'location_type' => $type, 'site_scopes' => $scopes],
+            ]]]]);
+            $this->assertEqualsCanonicalizing([...$expected, 'information_only'], $routing->letterRoutes($record)->pluck('approval_code')->all(), $type);
+            $this->assertEqualsCanonicalizing($expected, $routing->routesForApplication($record)->pluck('approval_code')->all(), $type);
+        }
+        $mixed = new Application(['metadata' => ['annex' => ['filming_locations' => [
+            ['governorate' => 'amman', 'location_type' => 'private_location'],
+            ['governorate' => 'irbid', 'location_type' => 'government_schools', 'site_scopes' => ['municipality']],
+        ]]]]);
+        $this->assertFalse($routing->matchesConditions(['governorates' => ['amman'], 'annex_flags' => ['location_type_government_schools']], $mixed));
+        $this->assertEqualsCanonicalizing(['information_only', 'capital_governor', 'education'], $routing->letterRoutes($mixed)->pluck('approval_code')->all());
+    }
+
+    public function test_rfc_equipment_security_and_nonblocking_information_priority(): void
+    {
+        $this->installRfcRules();
+        $routing = app(ApprovalRoutingService::class);
+        $notice = ApprovalRoutingRule::where('approval_code', 'information_only')->firstOrFail();
+        $notice->update(['priority' => 1]);
+        foreach (['walkies', 'wireless_equipment', 'camera_equipment'] as $category) {
+            $application = new Application(['metadata' => ['annex' => [
+                'imported_equipment' => [['classification' => $category, 'shipping_method' => 'shipping']],
+            ]]]);
+            $this->assertEqualsCanonicalizing(['information_only', 'telecom', 'customs'], $routing->letterRoutes($application)->pluck('approval_code')->all());
+        }
+        $luggage = new Application(['metadata' => ['annex' => ['imported_equipment' => [['classification' => 'chemicals', 'shipping_method' => 'luggage']]]]]);
+        $this->assertEqualsCanonicalizing(['information_only', 'food_drug'], $routing->letterRoutes($luggage)->pluck('approval_code')->all());
+        $this->assertContains('luggage', $routing->reviewReminders($luggage));
+        foreach ([
+            ['filming_locations' => [['special_requirements' => ['road_closures']]]],
+            ['location_support_requirements' => [['authority' => 'public-security-directorate', 'requirement' => 'police_presence']]],
+            ['public_security_support' => [['requirement' => 'test']]],
+        ] as $annex) {
+            $record = new Application(['metadata' => compact('annex')]);
+            $this->assertEqualsCanonicalizing(['public_security', 'interior'], $routing->letterRoutes($record)->pluck('approval_code')->all());
+        }
+    }
+
+    public function test_current_equipment_forms_and_site_scopes_round_trip_and_trigger_the_correct_letters(): void
+    {
+        $this->installRfcRules();
+        \Illuminate\Support\Facades\Storage::fake('local');
+        [$user] = $this->createApplicantContext();
+        $this->actingAs($user)->get(route('applications.create'))->assertOk()
+            ->assertSee('site_scopes')->assertSee('foreign_crew_luggage');
+        $site = [
+            'governorate' => 'aqaba', 'location_type' => 'public_locations', 'location_name' => 'Test location',
+            'address' => 'Test address', 'nature' => 'Outdoor', 'start_date' => now()->addDays(15)->toDateString(),
+            'end_date' => now()->addDays(16)->toDateString(),
+        ];
+        $this->post(route('applications.store'), $this->applicationPayload([
+            'filming_locations' => [$site + ['site_scopes' => ['municipality']]],
+        ]))->assertSessionHasErrors('filming_locations.0.site_scopes.0');
+        $this->post(route('applications.store'), $this->applicationPayload([
+            'filming_locations' => [$site + ['site_scopes' => ['wadi_rum', 'conservation']]],
+            'imported_equipment' => ['shipping_0' => [
+                'transport_group' => 'shipping', 'classification' => 'wireless_equipment', 'shipping_company_name' => 'Local Freight',
+                'invoice_number' => '1001', 'customs_center' => 'aqaba_seaport', 'arrival_date' => now()->addDays(10)->toDateString(),
+                'attachment' => $this->fakePdf('invoice.pdf'),
+            ]],
+            'shipping_equipment_acknowledged' => '1',
+        ]))->assertSessionHasNoErrors();
+        $record = Application::where('project_name', 'Desert Dreams')->sole();
+        $this->assertSame(['wadi_rum', 'conservation'], data_get($record->metadata, 'annex.filming_locations.0.site_scopes'));
+        $this->assertSame('wireless_equipment', data_get($record->metadata, 'annex.imported_equipment.0.classification'));
+        $this->assertEqualsCanonicalizing(['information_only', 'aqaba_zone', 'conservation', 'telecom', 'customs'],
+            app(ApprovalRoutingService::class)->letterRoutes($record)->pluck('approval_code')->all());
+        $this->get(route('applications.edit', $record))->assertOk()->assertSee('value="wadi_rum"', false);
+    }
+
+    public function test_carried_equipment_requires_an_explicit_foreign_crew_answer_for_customs(): void
+    {
+        $this->installRfcRules();
+        $routing = app(ApprovalRoutingService::class);
+        foreach ([['traveler', 'yes', true], ['traveler', 'no', false], ['traveler', null, false], ['shipping', null, true]] as [$group, $answer, $expected]) {
+            $record = new Application(['project_nationality' => 'international', 'metadata' => ['annex' => [
+                'foreign_crew_luggage' => $answer,
+                'imported_equipment' => [['transport_group' => $group, 'item' => 'Example'], ['transport_group' => 'shipping']],
+            ]]]);
+            $this->assertSame($expected, $routing->letterRoutes($record)->contains('approval_code', 'customs'));
+        }
+    }
+
+    private function approvedRfcExample(string $area = 'irbid'): Application
+    {
+        [$applicant, $entity] = $this->createApplicantContext();
+        $admin = User::where('email', 'superadmin@rfc.local')->firstOrFail();
+        $record = Application::create([
+            'code' => 'REQ-NOTICE', 'entity_id' => $entity->id, 'submitted_by_user_id' => $applicant->id,
+            'project_name' => 'Local notice example', 'project_nationality' => 'jordanian', 'work_category' => 'feature_film',
+            'release_method' => 'cinema', 'planned_start_date' => now(), 'planned_end_date' => now()->addDay(),
+            'project_summary' => 'Local example', 'status' => 'submitted', 'current_stage' => 'rfc_review',
+            'metadata' => ['annex' => ['filming_locations' => [['governorate' => $area, 'location_type' => 'private_location']]]],
+        ]);
+        $this->actingAs($admin)->post(route('admin.applications.review', $record), ['decision' => 'accepted'])
+            ->assertSessionHasNoErrors()->assertRedirect();
+        $this->get(route('admin.applications.show', $record))->assertOk()->assertSeeText(__('rfc_routing.notice'));
+
+        return $record->fresh();
+    }
+
+    public function test_issued_notice_has_a_private_inbox_without_pending_approvals_or_full_request_access(): void
+    {
+        $this->installRfcRules();
+        [$recipient] = $this->createAuthorityContextForEntity('public-security-directorate');
+        [$other] = $this->createAuthorityContextForEntity('jordan-customs');
+        $record = $this->approvedRfcExample();
+        $notice = $record->officialLetters()->where('recipient_type', 'notice')->sole();
+        $this->assertFalse($record->canBeFinallyDecided());
+        $this->assertSame([], data_get($record->metadata, 'requirements.required_approvals'));
+        $url = route('admin.applications.official-letters.send', [$record, $notice]);
+        $this->post($url)->assertSessionHasNoErrors();
+        $this->post($url)->assertSessionHasNoErrors();
+        $this->assertTrue($record->fresh()->canBeFinallyDecided());
+        $this->assertSame(0, $record->authorityApprovals()->count());
+        $this->assertSame(1, $recipient->notifications()->where('type', \App\Notifications\AuthorityNotice::class)->count());
+        $this->actingAs($recipient)->get(route('authority.applications.index'))->assertOk()->assertSeeText($notice->serial_number);
+        $this->get(route('authority.applications.show', $record))->assertNotFound();
+        $this->actingAs($other)->get(route('authority.applications.index'))->assertOk()->assertDontSeeText($notice->serial_number);
+    }
+
+    public function test_notice_cannot_bypass_governor_approval_or_be_sent_without_an_authorised_recipient(): void
+    {
+        $this->installRfcRules();
+        $record = $this->approvedRfcExample('amman');
+        $letter = $record->officialLetters()->where('recipient_type', 'notice')->sole();
+        $url = route('admin.applications.official-letters.send', [$record, $letter]);
+        $this->post($url)->assertSessionHasErrors('official_letters');
+        $this->assertSame('draft', $letter->fresh()->status);
+        $this->createAuthorityContextForEntity('public-security-directorate');
+        $this->post($url)->assertSessionHasNoErrors();
+        $this->assertFalse($record->fresh()->canBeFinallyDecided());
+        $authority = $record->officialLetters()->where('recipient_type', 'authority')->sole();
+        $this->assertSame('amman-governor', $authority->targetEntity->code);
+        $this->post(route('admin.applications.official-letters.send', [$record, $authority]))->assertSessionHasNoErrors();
+        $this->assertSame('pending', $record->authorityApprovals()->sole()->status);
+        $this->assertFalse($record->fresh()->canBeFinallyDecided());
+    }
+
+    public function test_revised_annex_replaces_a_notice_draft_with_an_approval_without_sending_the_stale_draft(): void
+    {
+        $this->installRfcRules();
+        $record = $this->approvedRfcExample();
+        $notice = $record->officialLetters()->where('recipient_type', 'notice')->sole();
+        $annex = data_get($record->metadata, 'annex');
+        $annex['filming_locations'][0]['special_requirements'] = ['road_closures'];
+        $submission = $record->annexSubmissions()->create([
+            'submitted_by_user_id' => $record->submitted_by_user_id, 'status' => 'submitted',
+            'payload' => $annex, 'previous_payload' => data_get($record->metadata, 'annex'), 'submitted_at' => now(),
+        ]);
+        $this->post(route('admin.applications.annex-submissions.review', [$record, $submission]), [
+            'decision' => 'approved',
+        ])->assertSessionHasNoErrors();
+        $this->assertTrue($record->fresh()->excludesLetter($notice));
+        $this->post(route('admin.applications.official-letters.send', [$record, $notice]))->assertStatus(409);
+        $replacement = $record->officialLetters()->where('target_entity_id', $notice->target_entity_id)
+            ->where('recipient_type', 'authority')->sole();
+        $this->assertNotSame($notice->serial_number, $replacement->serial_number);
+        $this->assertStringContainsString('بالموافقة', $replacement->body);
+        $this->get(route('admin.applications.show', $record))->assertOk()->assertSeeText(__('rfc_routing.unsent'));
+        $this->post(route('admin.applications.official-letters.send', [$record, $replacement]))->assertSessionHasNoErrors();
+        $this->assertSame('public_security', $record->authorityApprovals()->sole()->authority_code);
+        $this->assertFalse($record->fresh()->canBeFinallyDecided());
+    }
+
+    public function test_mixed_routing_checks_every_selected_authority_and_notice_and_keeps_manual_codes_distinct(): void
+    {
+        $this->installRfcRules();
+        $this->createAuthorityContextForEntity('public-security-directorate');
+        $record = $this->approvedRfcExample('amman');
+        $governor = $record->officialLetters()->where('recipient_type', 'authority')->sole();
+        $this->post(route('admin.applications.official-letters.send', [$record, $governor]))->assertSessionHasNoErrors();
+        $record->authorityApprovals()->sole()->update(['status' => 'approved']);
+        $this->assertFalse($record->fresh()->canBeFinallyDecided());
+        $notice = $record->officialLetters()->where('recipient_type', 'notice')->sole();
+        $this->post(route('admin.applications.official-letters.send', [$record, $notice]))->assertSessionHasNoErrors();
+        $this->assertTrue($record->fresh()->canBeFinallyDecided());
+
+        foreach (\App\Support\RfcRouting::REVIEW_ONLY as $entity => $code) {
+            $id = Entity::where('code', $entity)->sole()->id;
+            $this->post(route('admin.applications.official-letters.recipients', $record), [
+                'entity_id' => $id, 'choice' => 'include', 'reason' => 'Item confirmed by RFC',
+            ])->assertSessionHasNoErrors();
+            $this->assertContains($code, data_get($record->fresh()->metadata, 'requirements.required_approvals'));
+            $this->assertFalse($record->fresh()->canBeFinallyDecided());
+            $letter = $record->officialLetters()->where('target_entity_id', $id)->sole();
+            $this->post(route('admin.applications.official-letters.send', [$record, $letter]))->assertSessionHasNoErrors();
+            $approval = $record->authorityApprovals()->where('entity_id', $id)->sole();
+            $this->assertSame($code, $approval->authority_code);
+            $approval->update(['status' => 'approved']);
+            $this->assertTrue($record->fresh()->canBeFinallyDecided());
+        }
+    }
+
+    public function test_scouting_uses_only_its_own_rules_and_previews_the_correct_request_type(): void
+    {
+        $this->installRfcRules();
+        [$applicant, $entity] = $this->createApplicantContext();
+        $record = \App\Models\ScoutingRequest::create([
+            'code' => 'SCOUT-ROUTING', 'submitted_by_user_id' => $applicant->id, 'entity_id' => $entity->id,
+            'project_name' => 'Test scouting request', 'status' => 'submitted', 'project_nationality' => 'jordanian',
+            'metadata' => ['locations' => [
+                ['governorate' => 'irbid', 'location_type' => 'border_areas'],
+                ['governorate' => 'irbid', 'location_type' => 'dams'],
+                ['governorate' => 'irbid', 'location_type' => 'valleys'],
+                ['governorate' => 'amman', 'location_type' => 'government_schools'],
+            ]],
+        ]);
+        $routing = app(ApprovalRoutingService::class);
+        $this->assertEqualsCanonicalizing(['jordan-valley-authority', 'military-media-directorate'], $routing->scoutingRoutes($record)->pluck('entity.code')->all());
+        $admin = User::where('email', 'superadmin@rfc.local')->firstOrFail();
+        $this->actingAs($admin)->get(route('admin.scouting-requests.show', $record))->assertOk()->assertSeeText(__('rfc_routing.scout_targets'));
+        $this->postJson(route('admin.approval-routing.preview'), [
+            'request_type' => 'scouting', 'conditions' => ['annex_flags' => ['location_type_dams']], 'approval_code' => 'jordan_valley',
+        ])->assertOk()->assertSee('SCOUT-ROUTING');
+        $url = route('admin.scouting-requests.review', $record);
+        $this->post($url, ['decision' => 'approved', 'authority_references' => [99999 => 'X']])
+            ->assertSessionHasErrors('authority_references');
+        $this->assertSame('submitted', $record->fresh()->status);
+        $id = Entity::where('code', 'jordan-valley-authority')->sole()->id;
+        $this->post($url, ['decision' => 'under_review', 'authority_references' => [$id => 'JVA-LOCAL-1']])
+            ->assertSessionHasNoErrors();
+        $this->assertNull($record->fresh()->review_note);
+        $this->get(route('admin.scouting-requests.show', $record))->assertOk()->assertSeeText('JVA-LOCAL-1');
+        $this->actingAs($applicant)->get(route('scouting-requests.show', $record))->assertOk()->assertDontSee('JVA-LOCAL-1');
+    }
 
     public function test_general_forms_cannot_trigger_school_letters_and_the_mode_is_not_a_trigger(): void
     {
@@ -478,8 +806,10 @@ class ApprovalRoutingTest extends TestCase
 
         $this->actingAs($applicant)->post(route('applications.store'), $this->applicationPayload([
             'project_name' => 'Non Airport Annex Shoot',
+            'amman_governor' => AmmanGovernor::FORM,
             'filming_locations' => [[
                 'governorate' => 'amman',
+                ...AmmanGovernor::HOURS,
                 'location_name' => 'Downtown Amman',
                 'address' => 'Downtown Amman map pin',
                 'location_type' => 'public_locations',
@@ -503,6 +833,7 @@ class ApprovalRoutingTest extends TestCase
     public function test_application_submission_can_route_from_security_support_annex_forms(): void
     {
         $this->refreshApplicationWithLocale('en');
+        $this->travelTo(now()->setDate(2026, 4, 1));
         $this->seed(AccessControlSeeder::class);
 
         [$applicant] = $this->createApplicantContext();
@@ -535,9 +866,13 @@ class ApprovalRoutingTest extends TestCase
 
         $this->actingAs($applicant)->post(route('applications.store'), $this->applicationPayload([
             'project_name' => 'Security Schedule Shoot',
+            'amman_governor' => AmmanGovernor::FORM,
             'filming_locations' => [
                 [
                     'governorate' => 'amman',
+                    ...AmmanGovernor::HOURS,
+                    'start_date' => '2026-05-04',
+                    'end_date' => '2026-05-05',
                     'location_name' => 'Downtown Amman',
                     'address' => 'Downtown Amman map pin',
                     'location_type' => 'public_locations',

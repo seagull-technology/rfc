@@ -112,6 +112,12 @@ class AuthorityApprovalNotificationService
             ->get();
     }
 
+    public function noticeRecipients(Entity $entity): Collection
+    {
+        return NotificationRecipients::entityUsers($entity)
+            ->filter(fn (User $user) => $this->canReceiveAuthorityApprovals($user, $entity));
+    }
+
     private function canReceiveAuthorityApprovals(User $user, Entity $entity): bool
     {
         if ($user->status !== 'active' || $entity->group?->code !== 'authorities') {
@@ -126,12 +132,13 @@ class AuthorityApprovalNotificationService
         }
 
         $registrar = app(PermissionRegistrar::class);
+        $previousTeam = $registrar->getPermissionsTeamId();
         $registrar->setPermissionsTeamId($entity->getKey());
 
         try {
             return $user->can('applications.view.entity');
         } finally {
-            $registrar->setPermissionsTeamId(null);
+            $registrar->setPermissionsTeamId($previousTeam);
         }
     }
 }

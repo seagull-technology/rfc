@@ -194,6 +194,7 @@
         ->values();
     $hideEmptySections = (bool) ($hideEmptySections ?? false);
     $sectionHasData = [
+        'amman_governor' => (bool) data_get($annex, 'amman_governor.confirmed'),
         'production_terms' => (bool) data_get($productionTerms, 'accepted'),
         'ministry_interior_personal_details' => $rowHasData($ministryInteriorPersonalDetails),
         'work_content_summary' => $rowHasData($workContentSummary),
@@ -216,6 +217,7 @@
         ['key' => 'work_content_summary', 'target' => 'WorkContentSummaryView', 'label' => __('app.applications.annex_sections.work_content_summary'), 'sections' => ['work_content_summary']],
         ['key' => 'cast_crew', 'target' => 'CastCrewListView', 'label' => __('app.applications.annex_sections.cast_crew'), 'sections' => ['cast_crew']],
         ['key' => 'filming_locations', 'target' => 'LocationListView', 'label' => __('app.applications.annex_sections.filming_locations'), 'sections' => ['filming_locations', 'special_location_requirements', 'public_security_support', 'military_support']],
+        ['key' => 'amman_governor', 'target' => 'AmmanGovernorView', 'label' => __('app.applications.annex_sections.amman_governor'), 'sections' => ['amman_governor']],
         ['key' => 'safety_guidelines', 'target' => 'RFCGuidelinesView', 'label' => __('app.applications.annex_sections.safety_guidelines'), 'sections' => ['safety_guidelines']],
         ['key' => 'production_terms', 'target' => 'ProductionTermsView', 'label' => __('app.applications.annex_sections.production_terms'), 'sections' => ['production_terms']],
         ['key' => 'ministry_interior_personal_details', 'target' => 'MinistryInteriorPersonalDetailsView', 'label' => __('app.applications.annex_sections.ministry_interior_personal_details'), 'sections' => ['ministry_interior_personal_details']],
@@ -223,6 +225,7 @@
         ['key' => 'airport_filming', 'target' => 'FilmingAirportsView', 'label' => __('app.applications.annex_sections.airport_filming'), 'sections' => ['airport_filming', 'airport_people']],
         ['key' => 'governmental_scenes', 'target' => 'FilmingGovernmentalView', 'label' => __('app.applications.annex_sections.governmental_scenes'), 'sections' => ['governmental_scenes']],
     ])
+        ->filter(fn (array $form): bool => $form['key'] !== 'amman_governor' || ($sectionHasData['amman_governor'] && ! request()->routeIs('authority.*')))
         ->filter(fn (array $form): bool => $formMatchesSections($form) && (! $hideEmptySections || $formHasVisibleData($form)))
         ->values();
     $attachedFormTargets = $attachedForms->pluck('target');
@@ -535,6 +538,18 @@
 </div>
 @endif
 
+@if ($attachedFormTargets->contains('AmmanGovernorView'))
+<div class="offcanvas offcanvas-end attached-form-view-drawer" tabindex="-1" id="AmmanGovernorView" aria-labelledby="AmmanGovernorViewLabel">
+    <div class="offcanvas-header">
+        <h2 id="AmmanGovernorViewLabel" class="mb-0">{{ __('app.applications.annex_sections.amman_governor') }}</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="{{ __('app.close') }}"></button>
+    </div>
+    <div class="offcanvas-body">
+        @include('applications.partials.amman-governor-summary')
+    </div>
+</div>
+@endif
+
 @if ($attachedFormTargets->contains('MinistryInteriorPersonalDetailsView'))
 <div class="offcanvas offcanvas-end attached-form-view-drawer" tabindex="-1" id="MinistryInteriorPersonalDetailsView" aria-labelledby="MinistryInteriorPersonalDetailsViewLabel">
     <div class="offcanvas-header">
@@ -814,7 +829,12 @@
                     @forelse ($shippingEquipmentRows as $row)
                         <tr>
                             <td>{{ $loop->iteration }}</td>
-                            <td>{{ $fallback(data_get($row, 'shipping_company_name')) }}</td>
+                            <td>
+                                    {{ $fallback(data_get($row, 'shipping_company_name')) }}
+                                    @if (filled(data_get($row, 'classification')))
+                                        <div class="small">{{ \App\Models\FormLookupOption::labelFor(\App\Models\FormLookupOption::TYPE_EQUIPMENT_CATEGORY, $row['classification']) }}</div>
+                                    @endif
+                                </td>
                             <td>{{ $fallback(data_get($row, 'invoice_number')) }}</td>
                             <td>{{ $fallback(data_get($row, 'bill_of_lading_number')) }}</td>
                             <td>{{ $fallback(data_get($row, 'arrival_date')) }}</td>
@@ -829,6 +849,9 @@
             </table>
         </div>
         <h3 class="mt-4 mb-3">{{ __('app.applications.travelers_list_title') }}</h3>
+        @if (in_array($annex['foreign_crew_luggage'] ?? null, ['yes', 'no'], true))
+            <p>{{ __('rfc_routing.foreign') }} <strong>{{ __('rfc_routing.'.$annex['foreign_crew_luggage']) }}</strong></p>
+        @endif
         <div class="table-responsive">
             <table class="table table-striped mb-0 attached-form-readonly-table">
                 <thead>

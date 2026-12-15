@@ -138,6 +138,7 @@
     $rowsHaveDataForAnnex = static fn ($rows): bool => collect((array) $rows)
         ->contains(fn ($row): bool => is_array($row) && $hasFilledValuesForAnnex($row));
     $sectionHasData = [
+        'amman_governor' => (bool) data_get($annex, 'amman_governor.confirmed'),
         'production_terms' => (bool) data_get($productionTerms, 'accepted'),
         'ministry_interior_personal_details' => $hasFilledValuesForAnnex($ministryInteriorPersonalDetails),
         'work_content_summary' => $hasFilledValuesForAnnex($workContentSummary),
@@ -201,6 +202,12 @@
     <div class="text-muted">{{ __('app.applications.annex_form_empty_state') }}</div>
 @else
     <div class="d-grid gap-4">
+        @if ($sectionHasData['amman_governor'] && $sectionVisible('amman_governor') && ! request()->routeIs('authority.*'))
+            <div>
+                <h5 class="mb-3">{{ __('app.applications.annex_sections.amman_governor') }}</h5>
+                @include('applications.partials.amman-governor-summary')
+            </div>
+        @endif
         @if ($sectionVisible('production_terms'))
         <div>
             <h5 class="mb-3">{{ __('app.applications.annex_sections.production_terms') }}</h5>
@@ -348,7 +355,12 @@
                                 <td>{{ $fallback(data_get($row, 'location_name')) }}</td>
                                 <td>{{ $fallback(data_get($row, 'address')) }}</td>
                                 <td>{{ $fallback(data_get($row, 'nature')) }}</td>
-                                <td>{{ $translatedLocationType(data_get($row, 'location_type')) }}</td>
+                                <td>
+                                    {{ $translatedLocationType(data_get($row, 'location_type')) }}
+                                    @foreach (\App\Support\RfcRouting::siteFlags($row) as $flag)
+                                        <div class="small">{{ \App\Support\ApprovalRoutingConditionLabels::annexFlagLabel($flag) }}</div>
+                                    @endforeach
+                                </td>
                                 <td>{{ $specialLocationRequirementLabelsForRow((array) $row) }}</td>
                                 <td>{{ $locationSupportRequirementSummaryForRow((array) $row) }}</td>
                                 <td>{{ $fallback(data_get($row, 'start_date')) }}</td>
@@ -410,7 +422,12 @@
                         @forelse ($shippingEquipmentRows as $row)
                             <tr>
                                 <td>{{ $loop->iteration }}</td>
-                                <td>{{ $fallback(data_get($row, 'shipping_company_name')) }}</td>
+                                <td>
+                                    {{ $fallback(data_get($row, 'shipping_company_name')) }}
+                                    @if (filled(data_get($row, 'classification')))
+                                        <div class="small">{{ \App\Models\FormLookupOption::labelFor(\App\Models\FormLookupOption::TYPE_EQUIPMENT_CATEGORY, $row['classification']) }}</div>
+                                    @endif
+                                </td>
                                 <td>{{ $fallback(data_get($row, 'invoice_number')) }}</td>
                                 <td>{{ $fallback(data_get($row, 'bill_of_lading_number')) }}</td>
                                 <td>{{ $fallback(data_get($row, 'arrival_date')) }}</td>
@@ -425,6 +442,9 @@
                 </table>
             </div>
             <h6 class="mt-4 mb-3">{{ __('app.applications.travelers_list_title') }}</h6>
+            @if (in_array($annex['foreign_crew_luggage'] ?? null, ['yes', 'no'], true))
+                <p>{{ __('rfc_routing.foreign') }} <strong>{{ __('rfc_routing.'.$annex['foreign_crew_luggage']) }}</strong></p>
+            @endif
             <div class="table-responsive rounded py-4 annex-summary-table-scroll">
                 <table class="{{ $annexTableClass }}">
                     <thead>

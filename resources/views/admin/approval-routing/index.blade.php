@@ -608,7 +608,7 @@
                                 @php
                                     $usage = $usageStats->get($rule->getKey(), ['total' => 0, 'last_used_at' => null]);
                                 @endphp
-                                <td>{{ $usage['total'] }}</td>
+                                <td>{{ $rule->tracksApprovals() ? $usage['total'] : '—' }}</td>
                                 <td>{{ $usage['last_used_at'] ? \Illuminate\Support\Carbon::parse($usage['last_used_at'])->format('Y-m-d H:i') : __('app.dashboard.not_available') }}</td>
                                 <td>{{ $latestAudit?->changedBy?->displayName() ?? __('app.dashboard.not_available') }}</td>
                                 <td>{{ optional($latestAudit?->created_at)->format('Y-m-d H:i') ?: __('app.dashboard.not_available') }}</td>

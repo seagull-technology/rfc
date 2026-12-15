@@ -13,6 +13,8 @@ use App\Models\FormLookupOption;
 use App\Models\Governorate;
 use App\Models\Nationality;
 use App\Models\ReleaseMethod;
+use App\Models\ScoutingRequest;
+use App\Support\RfcRouting;
 use App\Models\User;
 use App\Models\WorkCategory;
 use App\Services\ApprovalRoutingService;
@@ -46,7 +48,7 @@ class ApprovalRoutingRuleController extends Controller
 
         $activeRules = ApprovalRoutingRule::query()
             ->with(['targetEntity.group', 'authorityApprovals', 'latestAudit.changedBy'])
-            ->where('request_type', 'application')
+            ->whereIn('request_type', ['application', 'scouting'])
             ->where('is_active', true)
             ->orderBy('approval_code')
             ->orderBy('target_entity_id')
@@ -478,7 +480,7 @@ class ApprovalRoutingRuleController extends Controller
 
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:255'],
-            'request_type' => ['required', Rule::in(['application'])],
+            'request_type' => ['required', Rule::in(['application', 'scouting'])],
             'approval_code' => ['required', Rule::in($this->approvalCodes())],
             'target_entity_id' => [
                 'required',
@@ -511,6 +513,14 @@ class ApprovalRoutingRuleController extends Controller
         ]);
 
         $conditions = $this->normalizedConditions((array) ($validated['conditions'] ?? []));
+        if ($validated['request_type'] === 'scouting') {
+            $unsupported = collect($conditions['annex_flags'])->reject(fn ($flag) => str_starts_with($flag, 'location_type_'));
+            if ($unsupported->isNotEmpty() || $conditions['project_nationalities'] || $conditions['release_methods']
+                || $conditions['work_categories'] || $validated['approval_code'] === RfcRouting::NOTICE
+                || (! $conditions['governorates'] && ! $conditions['annex_flags'])) {
+                throw ValidationException::withMessages(['conditions.annex_flags' => __('rfc_routing.scout_hint')]);
+            }
+        }
 
         $isActive = (bool) ($validated['is_active'] ?? false);
         $this->ensureNoDuplicateActiveRule(
@@ -549,7 +559,7 @@ class ApprovalRoutingRuleController extends Controller
      */
     private function approvalCodes(): array
     {
-        return ['public_security', 'digital_economy', 'environment', 'municipalities', 'airports', 'drones', 'heritage', 'customs', 'military_border'];
+        return array_keys(__('app.applications.required_approval_options'));
     }
 
     /**
@@ -595,6 +605,7 @@ class ApprovalRoutingRuleController extends Controller
     private function annexTriggerGroups(): array
     {
         return [
+            ['key' => 'all_productions', 'label' => __('rfc_routing.all'), 'flag' => 'all_productions', 'child_groups' => []],
             $this->annexTriggerGroup('work_content_summary', 'work_content_confirmed'),
             $this->annexTriggerGroup('cast_crew', 'cast_crew'),
             $this->annexTriggerGroup('filming_locations', 'filming_locations', [
@@ -608,6 +619,13 @@ class ApprovalRoutingRuleController extends Controller
                         ])
                         ->values()
                         ->all(),
+                ],
+                [
+                    'key' => 'site_scopes',
+                    'label' => __('rfc_routing.site_info'),
+                    'options' => collect(RfcRouting::SITES)->keys()->map(fn ($key) => [
+                        'flag' => 'site_'.$key, 'label' => __('rfc_routing.sites.'.$key),
+                    ])->all(),
                 ],
                 [
                     'key' => 'special_location_requirements',
@@ -645,10 +663,10 @@ class ApprovalRoutingRuleController extends Controller
                 [
                     'key' => 'equipment_shipping_methods',
                     'label' => __('app.admin.approval_routing.annex_trigger_child_groups.shipping_methods'),
-                    'options' => $this->formLookupFlagOptions(
-                        FormLookupOption::TYPE_EQUIPMENT_SHIPPING_METHOD,
-                        'imported_equipment_shipping_method_',
-                    ),
+                    'options' => [
+                        ...$this->formLookupFlagOptions(FormLookupOption::TYPE_EQUIPMENT_SHIPPING_METHOD, 'imported_equipment_shipping_method_'),
+                        ['flag' => 'foreign_crew_luggage', 'label' => __('rfc_routing.foreign')],
+                    ],
                 ],
                 [
                     'key' => 'equipment_entry_points',
@@ -743,14 +761,18 @@ class ApprovalRoutingRuleController extends Controller
         $targetEntity = $previewInput['target_entity'];
         $currentRuleId = $previewInput['current_rule_id'];
 
+        $scouting = $request->input('request_type') === 'scouting';
         $matchedApplications = collect();
 
         if ($approvalCode) {
-            $matchedApplications = Application::query()
+            $matchedApplications = ($scouting ? ScoutingRequest::query() : Application::query())
                 ->with(['entity', 'submittedBy'])
                 ->latest()
                 ->get()
-                ->filter(function (Application $application) use ($conditions): bool {
+                ->filter(function (Application|ScoutingRequest $application) use ($conditions): bool {
+                    if ($application instanceof ScoutingRequest) {
+                        return $this->approvalRoutingService->matchesScoutingConditions($conditions, $application);
+                    }
                     return $this->approvalRoutingService->matchesConditions($conditions, $application);
                 })
                 ->values();
@@ -763,7 +785,7 @@ class ApprovalRoutingRuleController extends Controller
             $candidateRules = ApprovalRoutingRule::query()
                 ->with('targetEntity')
                 ->when($currentRuleId, fn (Builder $query): Builder => $query->whereKeyNot($currentRuleId))
-                ->where('request_type', 'application')
+                ->where('request_type', $scouting ? 'scouting' : 'application')
                 ->where('approval_code', $approvalCode)
                 ->where('is_active', true)
                 ->get();
@@ -1351,6 +1373,7 @@ class ApprovalRoutingRuleController extends Controller
         $rulesUsed = $usageStats->filter(fn (array $stat): bool => $stat['total'] > 0);
         $activeRules = $rules->filter(fn (ApprovalRoutingRule $rule): bool => $rule->is_active);
         $unusedActiveRules = $activeRules
+            ->filter(fn (ApprovalRoutingRule $rule): bool => $rule->tracksApprovals())
             ->filter(fn (ApprovalRoutingRule $rule): bool => ($usageStats->get($rule->getKey(), $this->emptyUsageStat())['total'] ?? 0) === 0)
             ->count();
         $topRuleId = $rulesUsed
@@ -1375,7 +1398,7 @@ class ApprovalRoutingRuleController extends Controller
     private function cleanupCandidatesForRules($rules, $usageStats, string $filter = 'all')
     {
         return $rules
-            ->filter(fn (ApprovalRoutingRule $rule): bool => $rule->is_active)
+            ->filter(fn (ApprovalRoutingRule $rule): bool => $rule->is_active && $rule->tracksApprovals())
             ->map(function (ApprovalRoutingRule $rule) use ($usageStats): ?array {
                 $usage = $usageStats->get($rule->getKey(), $this->emptyUsageStat());
                 $approvals = $rule->authorityApprovals()->get(['status', 'created_at', 'updated_at']);
@@ -1450,7 +1473,7 @@ class ApprovalRoutingRuleController extends Controller
     {
         $rules = ApprovalRoutingRule::query()
             ->with(['targetEntity.group'])
-            ->where('request_type', 'application')
+            ->whereIn('request_type', ['application', 'scouting'])
             ->where('is_active', true)
             ->orderBy('approval_code')
             ->orderBy('target_entity_id')

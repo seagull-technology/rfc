@@ -1,6 +1,10 @@
 <?php
 
 return [
+    'after' => 'يجب أن يكون حقل :attribute بعد :date.',
+    'required_if' => 'حقل :attribute مطلوب.',
+    'before_or_equal' => 'يجب أن يكون تاريخ :attribute في :date أو قبله.',
+    'date_format' => 'يجب أن يكون حقل :attribute بالصيغة :format.',
     'location_support_requirement_authority' => 'متطلب دعم موقع التصوير المحدد غير مرتبط بهذه الجهة.',
     'accepted' => 'يجب قبول حقل :attribute.',
     'after_or_equal' => 'يجب أن يكون حقل :attribute تاريخًا بعد أو مساويًا لـ :date.',
@@ -62,6 +66,24 @@ return [
     ],
 
     'attributes' => [
+        'amman_governor' => 'نموذج محافظ العاصمة',
+        'amman_governor.event_type' => 'نموذج محافظ العاصمة – نوع الفعالية',
+        'amman_governor.subject' => 'نموذج محافظ العاصمة – الموضوع',
+        'amman_governor.organizer' => 'نموذج محافظ العاصمة – اسم الجهة المنظمة',
+        'amman_governor.organizer_number' => 'نموذج محافظ العاصمة – الرقم الوطني للجهة المنظمة (رقم المنشأة)',
+        'amman_governor.role' => 'نموذج محافظ العاصمة – طبيعة المشاركة',
+        'amman_governor.national_id' => 'نموذج محافظ العاصمة – الرقم الوطني لمقدم الطلب',
+        'amman_governor.phone' => 'نموذج محافظ العاصمة – رقم هاتف منظم الفعالية',
+        'amman_governor.previous' => 'نموذج محافظ العاصمة – هل سبق أن قدمت طلباً لدى محافظة العاصمة؟',
+        'amman_governor.last_date' => 'نموذج محافظ العاصمة – تاريخ آخر فعالية',
+        'amman_governor.confirmed' => 'نموذج محافظ العاصمة – توقيع مقدم الطلب',
+        'filming_locations.*.venue_number' => 'الرقم الوطني للموقع (رقم المنشأة)',
+        'filming_locations.*.amman_start' => 'ساعة البداية',
+        'filming_locations.*.amman_end' => 'ساعة النهاية',
+        'filming_locations.*.start_date' => 'تاريخ البداية',
+        'filming_locations.*.end_date' => 'تاريخ الانتهاء',
+        'filming_locations.*.location_name' => 'اسم الموقع',
+        'filming_locations.*.governorate' => 'المحافظة',
         'address' => 'العنوان',
         'birth_date' => 'تاريخ الميلاد',
         'company_capital' => 'رأس مال الشركة',

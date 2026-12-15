@@ -74,6 +74,7 @@
         ['key' => 'work_content_summary', 'label' => __('app.applications.annex_sections.work_content_summary'), 'sections' => ['work_content_summary']],
         ['key' => 'cast_crew', 'label' => __('app.applications.annex_sections.cast_crew'), 'sections' => ['cast_crew']],
         ['key' => 'filming_locations', 'label' => __('app.applications.annex_sections.filming_locations'), 'sections' => ['filming_locations', 'special_location_requirements', 'public_security_support', 'military_support']],
+        ['key' => 'amman_governor', 'label' => __('app.applications.annex_sections.amman_governor'), 'sections' => ['amman_governor']],
         ['key' => 'safety_guidelines', 'label' => __('app.applications.annex_sections.safety_guidelines'), 'sections' => ['safety_guidelines']],
         ['key' => 'production_terms', 'label' => __('app.applications.annex_sections.production_terms'), 'sections' => ['production_terms']],
         ['key' => 'ministry_interior_personal_details', 'label' => __('app.applications.annex_sections.ministry_interior_personal_details'), 'sections' => ['ministry_interior_personal_details']],
@@ -81,6 +82,7 @@
         ['key' => 'airport_filming', 'label' => __('app.applications.annex_sections.airport_filming'), 'sections' => ['airport_filming', 'airport_people']],
         ['key' => 'governmental_scenes', 'label' => __('app.applications.annex_sections.governmental_scenes'), 'sections' => ['governmental_scenes']],
     ])
+        ->reject(fn (array $form): bool => $form['key'] === 'amman_governor' && request()->routeIs('authority.*'))
         ->filter(fn (array $form): bool => $allowedSections->isEmpty() || collect($form['sections'])->intersect($allowedSections)->isNotEmpty())
         ->filter(fn (array $form): bool => $formIsFilled($form))
         ->when(filled($requestedForm), fn ($forms) => $forms->where('key', $requestedForm))

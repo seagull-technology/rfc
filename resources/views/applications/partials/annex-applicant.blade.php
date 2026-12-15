@@ -64,6 +64,11 @@
             'filled' => $rowsHaveData(data_get($annex, 'filming_locations', [])),
         ],
         [
+            'label' => __('app.applications.annex_sections.amman_governor'),
+            'target' => 'AmmanGovernor',
+            'filled' => (bool) data_get($annex, 'amman_governor.confirmed'),
+        ],
+        [
             'label' => __('app.applications.annex_sections.safety_guidelines'),
             'target' => 'RFCGuidelines',
             'filled' => (bool) data_get($safetyGuidelines, 'acknowledged') || filled(data_get($safetyGuidelines, 'notes')),
@@ -166,7 +171,7 @@
                         <table class="table table-striped mb-0 mx-auto applicant-annex-table" style="width: 88%" role="grid">
                             <tbody>
                                 @foreach ($annexRows as $annexRow)
-                                    <tr>
+                                    <tr @if ($annexRow['target'] === 'AmmanGovernor') data-amman-row @if (! \App\Support\AmmanGovernorForm::required($filmingLocationRows)) hidden @endif @endif>
                                         <td>
                                             <div class="d-flex align-items-center">
                                                 <img class="rounded img-fluid avatar-40 me-3 bg-primary-subtle" src="{{ asset('images/clapboard.png') }}" alt="profile" loading="lazy">

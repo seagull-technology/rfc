@@ -119,8 +119,10 @@
 	            const applicationLocationTypePlaceholder = @js(__('app.admin.select_placeholder'));
 
             function applicationLocationTypeOptionsHtml(governorate, selectedValue) {
-                const codes = applicationLocationTypesByGovernorate[governorate] || Object.keys(applicationLocationTypeLabels);
+                const available = applicationLocationTypesByGovernorate[governorate] || Object.keys(applicationLocationTypeLabels);
                 const selected = String(selectedValue || '');
+                const codes = available.filter(code => selected === code || !['schools', 'universities'].includes(code)
+                    || !available.includes('government_' + code) || !available.includes('private_' + code));
 
                 return '<option value="">' + applicationLocationTypePlaceholder + '</option>'
                     + codes.map(function (code) {
@@ -143,6 +145,13 @@
                 if (!governorate || !locationType) {
                     return;
                 }
+
+                row.querySelectorAll('[data-site-area]').forEach(function (group) {
+                    const checkbox = group.querySelector('input');
+                    group.hidden = !!group.dataset.siteArea && group.dataset.siteArea !== governorate.value;
+                    checkbox.disabled = group.hidden;
+                    if (group.hidden) checkbox.checked = false;
+                });
 
                 const selected = locationType.value || locationType.dataset.selectedType || '';
 
@@ -420,6 +429,13 @@
                     + '</div>';
             }
 
+            @php
+                $siteScopeTemplate = view('applications.partials.site-scopes', [
+                    'scopeIndex' => '__SITE_ROW__', 'governorateCode' => '', 'selectedScopes' => [],
+                ])->render();
+            @endphp
+            const siteScopeTemplate = @json($siteScopeTemplate);
+
             function filmingLocationCardHtml(tableId, index) {
                 const displayNumber = index + 1;
                 const locationKey = 'location_' + Date.now() + '_' + index;
@@ -439,6 +455,7 @@
                     + '<div class="col-md-6"><label class="form-label">' + applicationEscapeHtml(applicationLocationCardLabels.locationNature) + ' <span class="text-danger">*</span></label><textarea class="form-control" name="filming_locations[' + index + '][nature]" rows="2" required></textarea></div>'
                     + '<div class="col-md-6 col-xl-3"><label class="form-label">' + applicationEscapeHtml(applicationLocationCardLabels.startDate) + ' <span class="text-danger">*</span></label><input type="date" class="form-control" name="filming_locations[' + index + '][start_date]" min="' + applicationEscapeHtml(applicationFilmingLocationStartMin) + '" data-location-start-date required></div>'
                     + '<div class="col-md-6 col-xl-3"><label class="form-label">' + applicationEscapeHtml(applicationLocationCardLabels.endDate) + ' <span class="text-danger">*</span></label><input type="date" class="form-control" name="filming_locations[' + index + '][end_date]" data-location-end-date required></div>'
+                    + siteScopeTemplate.replaceAll('__SITE_ROW__', String(index))
                     + '</div></div>'
                     + '</div>'
                     + '</td>';
@@ -1387,12 +1404,16 @@
                         + '<td class="d-none" data-cast-crew-passport-cell>' + applicationCastCrewPassportImageInputHtml(rowKey) + '</td>'
                         + deleteCell;
                 } else if (fieldName === 'filming_locations') {
-                    row.innerHTML = filmingLocationCardHtml(tableId, index);
+                    // A removed row can leave gaps. Keep each venue and its governor form hours under one unique key.
+                    const nextLocation = Array.from(table.querySelectorAll('[data-filming-location-card]'))
+                        .reduce((next, card) => Math.max(next, Number(filmingLocationIndexForCard(card)) + 1), 0);
+                    row.innerHTML = filmingLocationCardHtml(tableId, nextLocation);
                 } else if (fieldName === 'imported_equipment') {
                     const rowKey = 'new_' + Date.now() + '_' + index;
                     row.innerHTML = '<td class="row-number"></td>'
                         + '<td><input type="hidden" name="imported_equipment[' + rowKey + '][transport_group]" value="shipping"><input type="text" class="form-control" name="imported_equipment[' + rowKey + '][shipping_company_name]"></td>'
-                        + '<td><input type="text" class="form-control" name="imported_equipment[' + rowKey + '][invoice_number]"></td>'
+                        + '<td><select class="form-select" name="imported_equipment[' + rowKey + '][classification]">' + applicationLookupOptionsHtml(applicationEquipmentCategoryOptions, '') + '</select></td>'
+                    + '<td><input type="text" class="form-control" name="imported_equipment[' + rowKey + '][invoice_number]"></td>'
                         + '<td><input type="text" class="form-control" name="imported_equipment[' + rowKey + '][bill_of_lading_number]"></td>'
                         + '<td><input type="date" class="form-control" name="imported_equipment[' + rowKey + '][arrival_date]"></td>'
                         + '<td><input type="date" class="form-control" name="imported_equipment[' + rowKey + '][departure_date]"></td>'

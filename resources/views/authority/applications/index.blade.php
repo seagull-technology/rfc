@@ -127,6 +127,27 @@
 @endpush
 
 @section('content')
+    @if ($notices->total())
+        <section class="card mb-3">
+            <div class="card-body">
+                <h4>{{ __('rfc_routing.notices') }} ({{ $notices->total() }})</h4>
+                @foreach ($notices as $notice)
+                    <details class="border-bottom py-3">
+                        <summary>
+                            <bdi>{{ $notice->serial_number }}</bdi> — {{ $notice->subject }}
+                            <small class="text-muted">{{ $notice->issued_at?->format('Y-m-d') }}</small>
+                        </summary>
+                        <p class="mt-3">{{ $notice->recipient_name }}</p>
+                        <div>{!! nl2br(e($notice->body)) !!}</div>
+                        @foreach ($notice->attachments ?? [] as $attachment)
+                            <div>{{ $attachment }}</div>
+                        @endforeach
+                    </details>
+                @endforeach
+                {{ $notices->links() }}
+            </div>
+        </section>
+    @endif
     <div class="row">
         <div class="col-lg-3 col-md-6">
             <div class="card">

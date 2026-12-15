@@ -59,7 +59,7 @@
                 <div class="value">{{ $letter->recipientDisplayName() }}</div>
             </div>
             <div>
-                <div class="label">{{ $letter->recipient_prefix ?: __('app.official_letters.recipient_prefix') }}</div>
+                <div class="label">{{ $letter->recipientLabel() }}</div>
                 <div class="value">{{ $letter->recipient_name }}</div>
             </div>
         </div>
@@ -69,7 +69,7 @@
             <div class="value">{{ $letter->subject }}</div>
         </div>
 
-        <div class="body">{{ $letter->body }}</div>
+        <div class="body" dir="auto">{{ $letter->body }}</div>
 
         @if (filled($letter->attachments))
             <div class="attachments">
@@ -82,10 +82,12 @@
             </div>
         @endif
 
-        <div class="closing">
-            <p>{{ __('app.official_letters.formal_thanks') }}</p>
-            <p>{{ __('app.official_letters.formal_respect') }}</p>
-        </div>
+        @unless ($letter->hasFormalClosing())
+            <div class="closing">
+                <p>{{ __('app.official_letters.formal_thanks') }}</p>
+                <p>{{ __('app.official_letters.formal_respect') }}</p>
+            </div>
+        @endunless
     </div>
 </body>
 </html>

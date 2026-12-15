@@ -631,10 +631,12 @@
                                             ['target' => 'WorkContentSummary', 'label' => __('app.applications.annex_sections.work_content_summary'), 'filled' => filled(data_get($workContentSummary, 'synopsis')) && data_get($workContentSummary, 'confirmed'), 'required' => true],
                                             ['target' => 'CastCrewList', 'label' => __('app.applications.annex_sections.cast_crew'), 'filled' => collect($castCrewRows)->filter(fn ($row) => collect($row)->filter(fn ($value) => filled($value))->isNotEmpty())->isNotEmpty(), 'required' => true],
                                             ['target' => 'LocationList', 'label' => __('app.applications.annex_sections.filming_locations'), 'filled' => collect($filmingLocationRows)->filter(fn ($row) => collect($row)->filter(fn ($value) => filled($value))->isNotEmpty())->isNotEmpty(), 'required' => true],
+                                            ['target' => 'AmmanGovernor', 'label' => __('app.applications.annex_sections.amman_governor'), 'filled' => (bool) data_get($annex, 'amman_governor.confirmed'), 'required' => true],
                                             ['target' => 'RFCGuidelines', 'label' => __('app.applications.annex_sections.safety_guidelines'), 'filled' => data_get($safetyGuidelines, 'acknowledged') || filled(data_get($safetyGuidelines, 'notes')), 'required' => true],
                                             ['target' => 'ProductionTerms', 'label' => __('app.applications.annex_sections.production_terms'), 'filled' => (bool) data_get($productionTerms, 'accepted'), 'required' => true],
                                         ] as $formRow)
-                                            <tr data-requirement-row data-requirement-target="{{ $formRow['target'] }}" data-requirement-required="1">
+                                            <tr data-requirement-row data-requirement-target="{{ $formRow['target'] }}" data-requirement-required="1"
+                                                @if ($formRow['target'] === 'AmmanGovernor') data-amman-row @if (! \App\Support\AmmanGovernorForm::required($filmingLocationRows)) hidden @endif @endif>
                                                 <td>
                                                     <div class="d-flex align-items-center">
                                                         <img class="rounded img-fluid avatar-40 me-3 bg-primary-subtle" src="{{ asset('images/clapboard.png') }}" alt="" loading="lazy">
@@ -1012,7 +1014,7 @@
                             </div>
                         </div>
                         <div class="col-12">
-                            <div class="border rounded p-3 bg-light" data-approval-route-preview data-general-flags='@json(\App\Services\ApprovalRoutingService::GENERAL_FLAGS)' data-rules='@json($approvalRoutePreviewRules ?? [])' data-empty-label="{{ __('app.applications.approval_route_preview_empty') }}" data-unassigned-label="{{ __('app.dashboard.not_available') }}" data-status-label="{{ __('app.applications.approval_route_preview_status') }}">
+                            <div class="border rounded p-3 bg-light" data-approval-route-preview data-notice-label="{{ __('rfc_routing.notice') }}" data-general-flags='@json(\App\Services\ApprovalRoutingService::GENERAL_FLAGS)' data-rules='@json($approvalRoutePreviewRules ?? [])' data-empty-label="{{ __('app.applications.approval_route_preview_empty') }}" data-unassigned-label="{{ __('app.dashboard.not_available') }}" data-status-label="{{ __('app.applications.approval_route_preview_status') }}">
                                 <div class="fw-600 mb-2">{{ __('app.applications.approval_route_preview_title') }}</div>
                                 <div class="text-muted small mb-3">{{ __('app.applications.approval_route_preview_body') }}</div>
                                 <ul class="list-inline p-0 m-0" data-approval-route-list></ul>
@@ -1202,8 +1204,10 @@
         }
 
         function applicationLocationTypeOptionsHtml(governorate, selectedValue) {
-            const codes = applicationLocationTypesByGovernorate[governorate] || Object.keys(applicationLocationTypeLabels);
+            const available = applicationLocationTypesByGovernorate[governorate] || Object.keys(applicationLocationTypeLabels);
             const selected = String(selectedValue || '');
+            const codes = available.filter(code => selected === code || !['schools', 'universities'].includes(code)
+                || !available.includes('government_' + code) || !available.includes('private_' + code));
 
             return '<option value="">' + applicationLocationTypePlaceholder + '</option>'
                 + codes.map(function (code) {
@@ -1287,6 +1291,13 @@
                 + '</div>';
         }
 
+        @php
+            $siteScopeTemplate = view('applications.partials.site-scopes', [
+                'scopeIndex' => '__SITE_ROW__', 'governorateCode' => '', 'selectedScopes' => [],
+            ])->render();
+        @endphp
+        const siteScopeTemplate = @json($siteScopeTemplate);
+
         function filmingLocationCardHtml(tableId, index) {
             const displayNumber = index + 1;
             const locationKey = 'location_' + Date.now() + '_' + index;
@@ -1306,6 +1317,7 @@
                 + '<div class="col-md-6"><label class="form-label">' + applicationEscapeHtml(applicationLocationCardLabels.locationNature) + ' <span class="text-danger">*</span></label><textarea class="form-control" name="filming_locations[' + index + '][nature]" rows="2" required></textarea></div>'
                 + '<div class="col-md-6 col-xl-3"><label class="form-label">' + applicationEscapeHtml(applicationLocationCardLabels.startDate) + ' <span class="text-danger">*</span></label><input type="date" class="form-control" name="filming_locations[' + index + '][start_date]" min="' + applicationEscapeHtml(applicationFilmingLocationStartMin) + '" data-location-start-date required></div>'
                 + '<div class="col-md-6 col-xl-3"><label class="form-label">' + applicationEscapeHtml(applicationLocationCardLabels.endDate) + ' <span class="text-danger">*</span></label><input type="date" class="form-control" name="filming_locations[' + index + '][end_date]" data-location-end-date required></div>'
+                + siteScopeTemplate.replaceAll('__SITE_ROW__', String(index))
                 + '</div></div>'
                 + '</div>'
                 + '</td>';
@@ -1437,6 +1449,13 @@
             if (!governorate || !locationType) {
                 return;
             }
+
+            row.querySelectorAll('[data-site-area]').forEach(function (group) {
+                const checkbox = group.querySelector('input');
+                group.hidden = !!group.dataset.siteArea && group.dataset.siteArea !== governorate.value;
+                checkbox.disabled = group.hidden;
+                if (group.hidden) checkbox.checked = false;
+            });
 
             const selected = locationType.value || locationType.dataset.selectedType || '';
 
@@ -2522,13 +2541,17 @@
                     + '<td class="d-none" data-cast-crew-passport-cell>' + castCrewPassportImageInputHtml(rowKey) + '</td>'
                     + deleteCell;
             } else if (fieldName === 'filming_locations') {
-                row.innerHTML = filmingLocationCardHtml(tableId, index);
+                // A removed row can leave gaps. Keep each venue and its governor form hours under one unique key.
+                const nextLocation = Array.from(table.querySelectorAll('[data-filming-location-card]'))
+                    .reduce((next, card) => Math.max(next, Number(filmingLocationIndexForCard(card)) + 1), 0);
+                row.innerHTML = filmingLocationCardHtml(tableId, nextLocation);
             } else if (fieldName === 'public_security_support' || fieldName === 'military_support') {
                 row.innerHTML = supportScheduleRowHtml(fieldName, index, deleteCell);
             } else if (fieldName === 'imported_equipment') {
                 const rowKey = 'new_' + Date.now() + '_' + index;
                 row.innerHTML = '<td class="row-number"></td>'
                     + '<td><input type="hidden" name="imported_equipment[' + rowKey + '][transport_group]" value="shipping"><input type="text" class="form-control" name="imported_equipment[' + rowKey + '][shipping_company_name]"></td>'
+                    + '<td><select class="form-select" name="imported_equipment[' + rowKey + '][classification]">' + applicationLookupOptionsHtml(applicationEquipmentCategoryOptions, '') + '</select></td>'
                     + '<td><input type="text" class="form-control" name="imported_equipment[' + rowKey + '][invoice_number]"></td>'
                     + '<td><input type="text" class="form-control" name="imported_equipment[' + rowKey + '][bill_of_lading_number]"></td>'
                     + '<td><input type="date" class="form-control" name="imported_equipment[' + rowKey + '][arrival_date]"></td>'

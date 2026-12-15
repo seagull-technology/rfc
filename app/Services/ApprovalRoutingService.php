@@ -6,6 +6,8 @@ use App\Models\Application;
 use App\Models\ApprovalRoutingRule;
 use App\Models\Entity;
 use App\Models\FormLookupOption;
+use App\Models\ScoutingRequest;
+use App\Support\RfcRouting;
 use App\Support\ApplicationWorkflowRegistry;
 use App\Support\ApprovalRoutingConditionLabels;
 use App\Support\LocationSupportRequirements;
@@ -22,6 +24,7 @@ class ApprovalRoutingService
     public function routesForApplication(Application $application): Collection
     {
         return $this->explainRoutesForApplication($application)
+            ->where('approval_code', '!=', RfcRouting::NOTICE)->values()
             ->map(fn (array $route): array => [
                 'approval_code' => $route['approval_code'],
                 'target_entity_id' => $route['target_entity_id'],
@@ -38,6 +41,8 @@ class ApprovalRoutingService
             ->with('targetEntity.group')
             ->where('request_type', 'application')
             ->where('is_active', true)
+            ->whereHas('targetEntity', fn ($q) => $q->where('status', 'active')
+                ->whereHas('group', fn ($g) => $g->where('code', 'authorities')))
             ->orderBy('priority')
             ->orderBy('id')
             ->get()
@@ -62,6 +67,8 @@ class ApprovalRoutingService
             ->with('targetEntity.group')
             ->where('request_type', 'application')
             ->where('is_active', true)
+            ->whereHas('targetEntity', fn ($q) => $q->where('status', 'active')
+                ->whereHas('group', fn ($g) => $g->where('code', 'authorities')))
             ->orderBy('priority')
             ->orderBy('id')
             ->get();
@@ -132,6 +139,7 @@ class ApprovalRoutingService
             ->values();
 
         $targetedEntityIds = $configuredRoutes
+            ->where('approval_code', '!=', RfcRouting::NOTICE)
             ->pluck('target_entity_id')
             ->filter()
             ->map(fn ($id): int => (int) $id)
@@ -139,8 +147,13 @@ class ApprovalRoutingService
         $locationSupportRoutes = $this->locationSupportEntityRoutes($application)
             ->reject(fn (array $route): bool => $targetedEntityIds->contains((int) $route['target_entity_id']));
 
-        return $configuredRoutes
-            ->concat($locationSupportRoutes)
+        // A required response takes precedence over a notice, regardless of rule priority.
+        $routes = $configuredRoutes->concat($locationSupportRoutes);
+        $approvalIds = $routes->where('approval_code', '!=', RfcRouting::NOTICE)->pluck('target_entity_id');
+
+        return $routes
+            ->reject(fn ($route) => $route['approval_code'] === RfcRouting::NOTICE
+                && $approvalIds->contains($route['target_entity_id']))
             ->unique(fn (array $route): string => $route['approval_code'].'|'.($route['target_entity_id'] ?? 'none'))
             ->values();
     }
@@ -158,7 +171,9 @@ class ApprovalRoutingService
         if ($missing) {
             foreach ($this->availableAuthorities()->whereKey($missing)->get() as $entity) {
                 $routes->push([
-                    'approval_code' => $entity->authorityApprovalCodes()[0] ?? 'manual__'.$entity->getKey(),
+                    'approval_code' => RfcRouting::REVIEW_ONLY[$entity->code]
+                        ?? collect($entity->authorityApprovalCodes())->reject(fn ($code) => $code === RfcRouting::NOTICE)->first()
+                        ?? 'manual__'.$entity->getKey(),
                     'target_entity_id' => $entity->getKey(),
                     'target_entity_name' => $entity->displayName(),
                     'approval_routing_rule_id' => null,
@@ -180,7 +195,7 @@ class ApprovalRoutingService
     public function withLetterTargets(array $metadata, Collection $targets): array
     {
         data_set($metadata, 'requirements.required_approvals',
-            $targets->pluck('approval_code')->filter()->unique()->values()->all());
+            $targets->pluck('approval_code')->filter(fn ($code) => $code && $code !== RfcRouting::NOTICE)->unique()->values()->all());
         data_set($metadata, 'requirements.official_book_targets',
             $targets->map(fn (array $target) => array_intersect_key($target, array_flip([
                 'approval_code', 'target_entity_id', 'target_entity_name',
@@ -202,6 +217,60 @@ class ApprovalRoutingService
         return $this->matchesSignals($conditions, $this->signals($application));
     }
 
+    /** Review reminders are advisory. They never create approvals or send correspondence. */
+    public function reviewReminders(Application $application): array
+    {
+        $flags = $this->annexFlagsForApplication($application);
+        $areas = $this->governoratesForApplication($application);
+        $has = fn (array $items) => (bool) array_intersect($flags, $items);
+
+        return array_keys(array_filter([
+            'governors' => (bool) $areas,
+            'amman' => in_array('amman', $areas, true),
+            'aqaba' => in_array('aqaba', $areas, true),
+            'ownership' => $has(['location_type_schools', 'location_type_universities', 'location_type_religious_sites', 'location_type_railway']),
+            'luggage' => $has(['imported_equipment_shipping_method_luggage']) || filled(data_get($application->metadata, 'annex.equipment_travelers')),
+            'items' => $has(['imported_equipment']),
+            'frequency' => $has(['imported_equipment_category_walkies', 'imported_equipment_category_wireless_equipment', 'imported_equipment_category_communication']),
+            'moi' => $has(['governmental_scenes', 'imported_equipment_category_other']),
+            'visa' => filled(data_get($application->metadata, 'annex.ministry_interior_personal_details')),
+        ]));
+    }
+
+    public function scoutingRoutes(ScoutingRequest $request): Collection
+    {
+        $signals = $this->scoutingSignals($request);
+
+        return ApprovalRoutingRule::with('targetEntity')
+            ->where('request_type', 'scouting')->where('is_active', true)
+            ->whereHas('targetEntity', fn ($q) => $q->where('status', 'active')
+                ->whereHas('group', fn ($g) => $g->where('code', 'authorities')))
+            ->orderBy('priority')->orderBy('id')->get()
+            ->filter(fn ($rule) => $this->matchesSignals($rule->conditions ?? [], $signals))
+            ->groupBy('target_entity_id')
+            ->map(fn ($rules) => [
+                'entity' => $rules->first()->targetEntity,
+                'reasons' => $rules->flatMap(fn ($rule) => $this->reasons($rule->conditions, $signals))->unique()->all(),
+            ])->values();
+    }
+
+    public function matchesScoutingConditions(array $conditions, ScoutingRequest $request): bool
+    {
+        return $this->matchesSignals($conditions, $this->scoutingSignals($request));
+    }
+
+    private function scoutingSignals(ScoutingRequest $request): array
+    {
+        $locations = collect(data_get($request->metadata, 'locations', []));
+
+        return [
+            'governorates' => $locations->pluck('governorate')->filter()->all(),
+            'annex_flags' => $locations->pluck('location_type')->filter()->map(fn ($type) => 'location_type_'.$type)->all(),
+            'project_nationalities' => [], 'work_categories' => [], 'release_methods' => [],
+            'location_rows' => $locations->all(),
+        ];
+    }
+
     private function signals(Application $application): array
     {
         return [
@@ -210,6 +279,7 @@ class ApprovalRoutingService
             'release_methods' => array_filter([(string) $application->release_method]),
             'annex_flags' => $this->annexFlagsForApplication($application),
             'governorates' => $this->governoratesForApplication($application),
+            'location_rows' => (array) data_get($application->metadata, 'annex.filming_locations', []),
         ];
     }
 
@@ -219,10 +289,29 @@ class ApprovalRoutingService
         return array_values(array_diff($flags, self::GENERAL_FLAGS) ?: $flags);
     }
 
+    private function scopedSignals(array $conditions, array $signals): array
+    {
+        // A governorate and a location trigger must describe the same location.
+        $areas = array_filter((array) ($conditions['governorates'] ?? []), 'filled');
+        if ($areas) {
+            $signals['annex_flags'] = array_values(array_filter($signals['annex_flags'],
+                fn ($flag) => ! str_starts_with($flag, 'location_type_') && ! str_starts_with($flag, 'site_')));
+            foreach ($signals['location_rows'] as $row) {
+                if (is_array($row) && in_array($row['governorate'] ?? null, $areas, true)) {
+                    $signals['annex_flags'][] = 'location_type_'.($row['location_type'] ?? '');
+                    $signals['annex_flags'] = array_merge($signals['annex_flags'], RfcRouting::siteFlags($row));
+                }
+            }
+        }
+        unset($signals['location_rows']);
+
+        return $signals;
+    }
+
     private function matchesSignals(array $conditions, array $signals): bool
     {
         $configured = false;
-        foreach ($signals as $key => $actual) {
+        foreach ($this->scopedSignals($conditions, $signals) as $key => $actual) {
             $wanted = array_filter((array) ($conditions[$key] ?? []), 'filled');
             if (! $wanted) {
                 continue;
@@ -249,7 +338,7 @@ class ApprovalRoutingService
     private function reasons(array $conditions, array $signals): array
     {
         $labels = [];
-        foreach ($signals as $key => $actual) {
+        foreach ($this->scopedSignals($conditions, $signals) as $key => $actual) {
             $wanted = (array) ($conditions[$key] ?? []);
             if ($key === 'annex_flags' && data_get($conditions, 'annex_match.0') !== 'all') {
                 $wanted = self::specificOrGeneral($wanted);
@@ -293,7 +382,25 @@ class ApprovalRoutingService
     private function annexFlagsForApplication(Application $application): array
     {
         $annex = (array) data_get($application->metadata ?? [], 'annex', []);
-        $flags = [];
+        $flags = ['all_productions'];
+
+        foreach ((array) data_get($annex, 'filming_locations', []) as $location) {
+            if (is_array($location)) {
+                $flags = array_merge($flags, RfcRouting::siteFlags($location));
+            }
+        }
+        foreach ((array) data_get($annex, 'location_support_requirements', []) as $row) {
+            if (! filled(data_get($row, 'requirement'))) {
+                continue;
+            }
+            $code = LocationSupportRequirements::normalizeAuthorityCode(data_get($row, 'authority'));
+            if ($code === LocationSupportRequirements::PUBLIC_SECURITY_ENTITY_CODE) {
+                $flags[] = 'public_security_support';
+            } elseif ($code === LocationSupportRequirements::MILITARY_ENTITY_CODE) {
+                $flags[] = 'military_support';
+            }
+            $flags[] = 'special_requirement_'.data_get($row, 'requirement');
+        }
 
         if ((bool) data_get($annex, 'work_content_summary.confirmed')) {
             $flags[] = 'work_content_confirmed';
@@ -344,7 +451,18 @@ class ApprovalRoutingService
         if ($this->hasFilledRows(data_get($annex, 'imported_equipment', [])) || $this->hasFilledRows(data_get($annex, 'equipment_travelers', []))) {
             $flags[] = 'imported_equipment';
 
-            $importedEquipmentRows = data_get($annex, 'imported_equipment', []);
+            // The current form uses transport_group. Older records store shipping_method.
+            $importedEquipmentRows = collect(data_get($annex, 'imported_equipment', []))
+                ->filter(fn ($row) => is_array($row) && $this->hasFilledValues(\Illuminate\Support\Arr::except($row, ['transport_group'])))
+                ->map(function ($row) {
+                    if (! filled($row['shipping_method'] ?? null)) {
+                        $row['shipping_method'] = match ($row['transport_group'] ?? null) {
+                            'shipping' => 'shipping', 'traveler' => 'luggage', default => null,
+                        };
+                    }
+
+                    return $row;
+                })->all();
             $flags = array_merge(
                 $flags,
                 $this->formLookupFlagsForRows(
@@ -372,6 +490,11 @@ class ApprovalRoutingService
                     FormLookupOption::TYPE_EQUIPMENT_ENTRY_POINT,
                 ),
             );
+        }
+
+        if (($annex['foreign_crew_luggage'] ?? null) === 'yes'
+            && in_array('imported_equipment_shipping_method_luggage', $flags, true)) {
+            $flags[] = 'foreign_crew_luggage';
         }
 
         if ($this->hasFilledRows(data_get($annex, 'public_security_support', []))) {

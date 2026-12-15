@@ -343,7 +343,14 @@ final class WorkflowVerifier
             'production_company_name' => 'Workflow Verification Studio', 'contact_address' => 'Verification address',
             'contact_phone' => '0000000000', 'contact_email' => $this->marker.'@example.invalid',
             'director_name' => 'Verification Director', 'director_nationality' => Nationality::activeCodesFor(Nationality::USAGE_DIRECTOR)[0], 'director_email' => 'director@example.invalid',
-            'filming_locations' => [['governorate' => $governorate, 'location_name' => 'Verification location', 'address' => 'Verification address', 'nature' => 'Test location', 'location_type' => $location, 'start_date' => $date(5), 'end_date' => $date(8)]],
+            'filming_locations' => [['governorate' => $governorate, 'location_name' => 'Verification location', 'address' => 'Verification address', 'nature' => 'Test location', 'location_type' => $location, 'start_date' => $date(5), 'end_date' => $date(8)]
+                + ($governorate === 'amman' ? ['amman_start' => '08:00', 'amman_end' => '18:00'] : [])],
+            ...($governorate === 'amman' ? ['amman_governor' => [
+                'event_type' => 'Filming', 'subject' => 'Workflow Verification Production',
+                'organizer' => 'Workflow Verification Studio', 'organizer_number' => '123456789',
+                'role' => 'organizer', 'national_id' => '0123456789', 'phone' => '0790000000',
+                'previous' => 'no', 'confirmed' => '1',
+            ]] : []),
             'safety_guidelines_acknowledged' => '1', 'production_terms_accepted' => '1',
             'work_content_summary_synopsis' => implode(' ', array_fill(0, $summaryWords, 'تصوير')),
             'work_content_summary_confirmed' => '1',

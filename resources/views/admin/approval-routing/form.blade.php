@@ -13,7 +13,9 @@
         <label for="request_type" class="form-label">{{ __('app.admin.approval_routing.request_type') }}</label>
         <select id="request_type" name="request_type" class="form-select" required>
             <option value="application" @selected(old('request_type', $rule->request_type) === 'application')>{{ __('app.admin.approval_routing.request_types.application') }}</option>
+            <option value="scouting" @selected(old('request_type', $rule->request_type) === 'scouting')>{{ __('rfc_routing.scouting') }}</option>
         </select>
+        <div class="form-text">{{ __('rfc_routing.scout_hint') }}</div>
     </div>
     <div class="col-xl-3">
         <label for="priority" class="form-label">{{ __('app.admin.approval_routing.priority') }}</label>

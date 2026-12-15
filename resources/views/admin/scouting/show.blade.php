@@ -194,6 +194,26 @@
 @endsection
 
 @section('content')
+    @if ($suggestedAuthorities->isNotEmpty())
+        <section class="card mb-3">
+            <div class="card-body">
+                <h4>{{ __('rfc_routing.scout_targets') }}</h4>
+                <ul class="mt-2">
+                    @foreach ($suggestedAuthorities as $target)
+                        <li>
+                            <strong>{{ $target['entity']->displayName() }}</strong> — {{ implode(app()->getLocale() === 'ar' ? '، ' : ', ', $target['reasons']) }}
+                            @foreach ($statusHistory as $event)
+                                @if ($reference = data_get($event->metadata, 'authority_references.'.$target['entity']->id))
+                                    <div class="small text-muted">{{ $event->happened_at?->format('Y-m-d') }} · {{ __('rfc_routing.scout_reference') }} <bdi>{{ $reference }}</bdi></div>
+                                @endif
+                            @endforeach
+                        </li>
+                    @endforeach
+                </ul>
+                <p class="text-muted mb-0">{{ __('rfc_routing.scout_manual') }}</p>
+            </div>
+        </section>
+    @endif
     <div class="row">
         <div class="col-sm-12">
             <div class="streamit-wraper-table">
@@ -472,6 +492,13 @@
                                         @endforeach
                                     </select>
                                 </div>
+                                @foreach ($suggestedAuthorities as $target)
+                                    <label class="col-md-6">
+                                        {{ __('rfc_routing.scout_reference') }} · {{ $target['entity']->displayName() }}
+                                        <input class="form-control" name="authority_references[{{ $target['entity']->id }}]" maxlength="100"
+                                            value="{{ old('authority_references.'.$target['entity']->id) }}">
+                                    </label>
+                                @endforeach
                                 <div class="col-12">
                                     <label class="form-label" for="note">{{ __('app.admin.scouting.review_note') }}</label>
                                     <textarea id="note" name="note" rows="5" class="form-control">{{ old('note', $requestRecord->review_note) }}</textarea>

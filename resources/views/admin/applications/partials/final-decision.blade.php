@@ -46,7 +46,18 @@
         @endif
 
         @if (! $application->canBeFinallyDecided())
-            <div class="alert alert-warning mb-4">{{ __('app.final_decision.not_ready') }}</div>
+            <div class="alert alert-warning mb-4">
+                {{ __('app.final_decision.not_ready') }}
+                @if ($application->unsentLetterTargets()->isNotEmpty())
+                    <div class="mt-2 fw-semibold">{{ __('rfc_routing.unsent') }}</div>
+                    <ul class="mb-0">
+                        @foreach ($application->unsentLetterTargets() as $target)
+                            <li>{{ $target['target_entity_name'] ?? __('app.dashboard.not_available') }}
+                                ({{ __('rfc_routing.'.($target['approval_code'] === \App\Support\RfcRouting::NOTICE ? 'notice' : 'approval_label')) }})</li>
+                        @endforeach
+                    </ul>
+                @endif
+            </div>
 
             @if ($unresolvedApprovals->isNotEmpty())
                 <div class="border rounded p-3">

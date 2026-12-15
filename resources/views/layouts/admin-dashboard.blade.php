@@ -349,7 +349,7 @@
                                    aria-label="{{ __('app.admin.dashboard.notifications_title') }}"
                                    data-summary-url="{{ route('admin.notifications.summary') }}"
                                    data-read-url="{{ route('notifications.read') }}"
-                                   data-viewer="{{ $currentAdmin->getKey() }}:{{ $currentAdminEntity?->getKey() }}">
+                                   data-viewer="{{ $currentAdmin?->getKey() }}:{{ $currentAdminEntity?->getKey() }}">
                                     <i class="ph-fill ph-bell fs-4 align-middle"></i>
                                     <span class="badge bg-danger rounded-pill position-absolute top-0 start-100 translate-middle {{ $layoutNotificationCount ? '' : 'd-none' }}"
                                           style="font-size:.65rem;" aria-live="polite" data-notification-count>{{ $layoutNotificationCount > 99 ? '99+' : $layoutNotificationCount }}</span>

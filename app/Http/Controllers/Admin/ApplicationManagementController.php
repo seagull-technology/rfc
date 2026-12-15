@@ -13,6 +13,7 @@ use App\Models\ApplicationOfficialLetter;
 use App\Models\Entity;
 use App\Models\Permit;
 use App\Models\User;
+use App\Notifications\AuthorityNotice;
 use App\Notifications\FinalDecisionIssuedNotification;
 use App\Notifications\InboxMessageNotification;
 use App\Services\ApprovalRoutingService;
@@ -22,7 +23,10 @@ use App\Services\FinalDecisionDeliveryService;
 use App\Support\AdminApplicantResponseState;
 use App\Support\AdminWorkflowState;
 use App\Support\CsvExport;
+use App\Support\LocationSupportRequirements;
 use App\Support\NotificationRecipients;
+use App\Support\PublicSecurityLetter;
+use App\Support\RfcRouting;
 use App\Support\UploadedFileStorage;
 use App\Support\WorkflowMessageMetadata;
 use Illuminate\Database\Eloquent\Builder;
@@ -194,6 +198,7 @@ class ApplicationManagementController extends Controller
                 ->values(),
             'officialLetters' => $officialLetters,
             'officialLetterApprovals' => $officialLetterTargets,
+            'routingReminders' => $this->approvalRoutingService->reviewReminders($record),
             'recipientOptions' => $recipientOptions,
             'annexSubmissions' => $record->annexSubmissions,
             'applicantResponse' => AdminApplicantResponseState::application($record),
@@ -882,11 +887,11 @@ class ApplicationManagementController extends Controller
             $entity = $this->approvalRoutingService->availableAuthorities()->findOrFail($input['entity_id']);
             $id = $entity->getKey();
             $letters = $record->officialLetters()->where('target_entity_id', $id)
-                ->where('recipient_type', 'authority')->lockForUpdate()->get();
+                ->whereIn('recipient_type', ['authority', 'notice'])->lockForUpdate()->get();
             abort_if($letters->contains(fn ($letter) => $letter->status !== 'draft' || $letter->issued_at)
                 || $record->authorityApprovals()->where('entity_id', $id)->exists(), 409);
 
-            $included = $letters->isNotEmpty() && ! $record->excludesLetter($letters->first());
+            $included = $letters->contains(fn ($letter) => ! $record->excludesLetter($letter));
             $include = $input['choice'] === 'include';
             abort_if($include === $included, 409);
 
@@ -940,7 +945,7 @@ class ApplicationManagementController extends Controller
                     ...$validated,
                     'application_authority_approval_id' => null,
                     'target_entity_id' => $target['target_entity_id'],
-                    'recipient_type' => 'authority',
+                    'recipient_type' => $target['approval_code'] === RfcRouting::NOTICE ? 'notice' : 'authority',
                     'created_by_user_id' => $request->user()?->getKey(),
                     'updated_by_user_id' => $request->user()?->getKey(),
                     'serial_number' => $this->officialLetterSerialNumber($record, $firstSequence + $index),
@@ -1049,6 +1054,10 @@ class ApplicationManagementController extends Controller
                 ->withErrors(['official_letters' => __('app.official_letters.send_requires_target')]);
         }
 
+        if ($officialLetter->isNotice()) {
+            return $this->issueInformationNotice($record, $officialLetter, $request);
+        }
+
         $approval = DB::transaction(function () use ($record, $officialLetter, $request): ApplicationAuthorityApproval {
             $locked = FilmApplication::query()->lockForUpdate()->findOrFail($record->getKey());
             $officialLetter->refresh();
@@ -1088,6 +1097,42 @@ class ApplicationManagementController extends Controller
         return redirect()
             ->route('admin.applications.show', $record)
             ->with('status', __('app.official_letters.sent'));
+    }
+
+    private function issueInformationNotice(FilmApplication $record, ApplicationOfficialLetter $letter, Request $request): RedirectResponse
+    {
+        DB::transaction(function () use ($record, $letter, $request) {
+            $locked = FilmApplication::lockForUpdate()->findOrFail($record->getKey());
+            $letter->refresh();
+            abort_unless($locked->canManageLetterRecipients() && $letter->isNotice()
+                && $letter->status === 'draft' && ! $locked->excludesLetter($letter), 409);
+            $route = $this->officialLetterRouteForLetter($locked, $letter);
+            if (($route['approval_code'] ?? null) !== RfcRouting::NOTICE) {
+                throw \Illuminate\Validation\ValidationException::withMessages(['official_letters' => __('rfc_routing.notice_changed')]);
+            }
+
+            $target = $this->approvalRoutingService->availableAuthorities()->findOrFail($letter->target_entity_id);
+            $users = $this->authorityApprovalNotificationService->noticeRecipients($target);
+            if ($users->isEmpty()) {
+                throw \Illuminate\Validation\ValidationException::withMessages(['official_letters' => __('rfc_routing.no_user')]);
+            }
+
+            $letter->forceFill(['status' => 'issued', 'issued_at' => now(), 'updated_by_user_id' => $request->user()->id])->save();
+            $locked->statusHistory()->create([
+                'user_id' => $request->user()->id, 'status' => $locked->status,
+                'note' => __('rfc_routing.notice_sent').' '.$target->displayName(), 'happened_at' => now(),
+                'metadata' => ['type' => 'information_notice_issued', 'official_letter_id' => $letter->id, 'target_entity_id' => $target->id],
+            ]);
+
+            foreach ($users as $recipient) {
+                $recipient->notify(new AuthorityNotice(
+                    typeKey: 'official_letter_issued', title: __('rfc_routing.notices'), body: $letter->subject,
+                    routeName: 'authority.applications.index', meta: ['official_letter_id' => $letter->id],
+                ));
+            }
+        });
+
+        return redirect()->route('admin.applications.show', $record)->with('status', __('rfc_routing.notice_sent'));
     }
 
     public function downloadCorrespondenceAttachment(string $application, string $correspondence): StreamedResponse|RedirectResponse
@@ -1248,7 +1293,7 @@ class ApplicationManagementController extends Controller
     }
 
     /**
-     * @return Collection<int, array{approval_code:string,approval_label:string,target_entity_id:int|null,target_entity_name:string|null}>
+     * @return Collection<int, array{approval_code:string,approval_label:string,target_entity_id:int|null,target_entity_code:string|null,target_entity_name:string|null}>
      */
     private function officialLetterRouteTargets(FilmApplication $application): Collection
     {
@@ -1274,6 +1319,7 @@ class ApplicationManagementController extends Controller
                     'approval_label' => $approvalLabel,
                     'reasons' => $route['reasons'] ?? [],
                     'target_entity_id' => $targetEntityId,
+                    'target_entity_code' => $targetEntity?->code,
                     'target_entity_name' => $targetEntity?->displayName() ?? ($route['target_entity_name'] ?: $approvalLabel),
                 ];
             })
@@ -1329,7 +1375,7 @@ class ApplicationManagementController extends Controller
     }
 
     /**
-     * @param  Collection<int, array{approval_code:string,approval_label:string,target_entity_id:int|null,target_entity_name:string|null}>  $targets
+     * @param  Collection<int, array{approval_code:string,approval_label:string,target_entity_id:int|null,target_entity_code:string|null,target_entity_name:string|null}>  $targets
      * @return Collection<int, ApplicationOfficialLetter>
      */
     private function prepareOfficialLettersForTargets(FilmApplication $application, Collection $targets, ?int $actorId, bool $createRenewalForIssued = false): Collection
@@ -1347,7 +1393,10 @@ class ApplicationManagementController extends Controller
         return $targets
             ->map(function (array $target, int $index) use ($application, $actorId, $existingLetters, $createRenewalForIssued, $reservedSerials): ApplicationOfficialLetter {
                 $key = $this->officialLetterTargetKey($target);
-                $targetLetters = $existingLetters->get($key, collect());
+                // A revised annex can change a notice into a request for approval, or vice versa.
+                // Preserve earlier text and serial numbers, and prepare a separate draft for the new purpose.
+                $targetLetters = $existingLetters->get($key, collect())
+                    ->filter(fn (ApplicationOfficialLetter $letter) => $letter->isNotice() === ($target['approval_code'] === RfcRouting::NOTICE));
                 $existingLetter = $createRenewalForIssued
                     ? $targetLetters->first(fn (ApplicationOfficialLetter $letter): bool => $letter->status !== 'issued')
                     : $targetLetters->first();
@@ -1375,23 +1424,34 @@ class ApplicationManagementController extends Controller
 
                 $reservedSerials->push($serialNumber);
 
+                $content = $target['target_entity_code'] === LocationSupportRequirements::PUBLIC_SECURITY_ENTITY_CODE
+                    ? PublicSecurityLetter::draft($application, $target['approval_code'] !== RfcRouting::NOTICE)
+                    : [
+                        'recipient_prefix' => app()->getLocale() === 'ar' ? 'عطوفة' : 'H.E.',
+                        'recipient_name' => $target['target_entity_name'] ?: $target['approval_label'],
+                        'subject' => __('app.official_letters.default_subject', ['code' => $application->code]),
+                        'body' => __('app.official_letters.default_body', [
+                            'entity' => $target['target_entity_name'] ?: $target['approval_label'],
+                            'project' => $application->project_name,
+                            'code' => $application->code,
+                        ]),
+                    ];
+
+                if ($target['approval_code'] === RfcRouting::NOTICE && $target['target_entity_code'] !== LocationSupportRequirements::PUBLIC_SECURITY_ENTITY_CODE) {
+                    $content['subject'] = __('rfc_routing.notice_subject', ['code' => $application->code]);
+                    $content['body'] = __('rfc_routing.notice_body', ['project' => $application->project_name, 'code' => $application->code]);
+                }
+
                 return $application->officialLetters()->create([
                     'application_authority_approval_id' => null,
                     'target_entity_id' => $target['target_entity_id'],
-                    'recipient_type' => 'authority',
+                    'recipient_type' => $target['approval_code'] === RfcRouting::NOTICE ? 'notice' : 'authority',
                     'created_by_user_id' => $actorId,
                     'updated_by_user_id' => $actorId,
                     'letter_date' => now()->toDateString(),
                     'serial_number' => $serialNumber,
-                    'recipient_prefix' => app()->getLocale() === 'ar' ? 'عطوفة' : 'H.E.',
-                    'recipient_name' => $target['target_entity_name'] ?: $target['approval_label'],
-                    'subject' => __('app.official_letters.default_subject', ['code' => $application->code]),
-                    'body' => __('app.official_letters.default_body', [
-                        'entity' => $target['target_entity_name'] ?: $target['approval_label'],
-                        'project' => $application->project_name,
-                        'code' => $application->code,
-                    ]),
-                    'attachments' => array_values(__('app.official_letters.attachment_options')),
+                    ...$content,
+                    'attachments' => $target['approval_code'] === RfcRouting::NOTICE ? [] : array_values(__('app.official_letters.attachment_options')),
                     'status' => 'draft',
                     'issued_at' => null,
                 ]);
@@ -1457,7 +1517,7 @@ class ApplicationManagementController extends Controller
     }
 
     /**
-     * @param  Collection<int, array{approval_code:string,approval_label:string,target_entity_id:int|null,target_entity_name:string|null}>|null  $targets
+     * @param  Collection<int, array{approval_code:string,approval_label:string,target_entity_id:int|null,target_entity_code:string|null,target_entity_name:string|null}>|null  $targets
      * @return Collection<int, ApplicationOfficialLetter>
      */
     private function ensureOfficialLetterSerialNumbers(FilmApplication $application, ?Collection $targets = null): Collection
@@ -1571,6 +1631,7 @@ class ApplicationManagementController extends Controller
             $approvalCode = $targetEntity->authorityApprovalCodes()[0] ?? '';
         }
 
+        abort_if($approvalCode === RfcRouting::NOTICE, 409, __('rfc_routing.notice_changed'));
         abort_if(blank($approvalCode), 422, __('app.official_letters.send_requires_target'));
 
         $approval = $letter->authorityApproval instanceof ApplicationAuthorityApproval

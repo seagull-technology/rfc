@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\RfcRouting;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -166,7 +167,8 @@ class Application extends Model
     {
         // Several authorities can share one approval code. Keep the saved recipients distinct.
         $requirements = data_get($this->metadata, 'requirements', []);
-        $targets = collect(data_get($requirements, 'official_book_targets', []));
+        $targets = collect(data_get($requirements, 'official_book_targets', []))
+            ->reject(fn ($row) => ($row['approval_code'] ?? null) === RfcRouting::NOTICE);
         $ids = $targets->pluck('target_entity_id')->filter()->unique()->values();
         $entities = $ids->isEmpty() ? collect() : Entity::query()->whereKey($ids->all())->get()->keyBy('id');
         $label = static fn (string $code): string => match (true) {
@@ -195,8 +197,17 @@ class Application extends Model
 
     public function excludesLetter(ApplicationOfficialLetter $letter): bool
     {
-        return ! $letter->isApplicantLetter() && $letter->status === 'draft'
-            && data_get($this->metadata, 'requirements.recipient_choices.'.$letter->target_entity_id) === 'exclude';
+        if ($letter->isApplicantLetter() || $letter->status !== 'draft') {
+            return false;
+        }
+        if (data_get($this->metadata, 'requirements.recipient_choices.'.$letter->target_entity_id) === 'exclude') {
+            return true;
+        }
+
+        $target = collect(data_get($this->metadata, 'requirements.official_book_targets', []))
+            ->firstWhere('target_entity_id', $letter->target_entity_id);
+
+        return $target && $letter->isNotice() !== (($target['approval_code'] ?? null) === RfcRouting::NOTICE);
     }
 
     public function officialLetters(): HasMany
@@ -354,6 +365,17 @@ class Application extends Model
 
     public function authorityRoutingStarted(): bool
     {
+        // A notice-only request has no approval tasks. All intended notices must actually be issued.
+        $targets = collect(data_get($this->metadata, 'requirements.official_book_targets', []));
+        if ($targets->isNotEmpty() && $targets->every(fn ($row) => ($row['approval_code'] ?? null) === RfcRouting::NOTICE)
+            && ! data_get($this->metadata, 'requirements.required_approvals')) {
+            $issued = $this->relationLoaded('officialLetters')
+                ? $this->officialLetters->where('recipient_type', 'notice')->where('status', 'issued')->pluck('target_entity_id')
+                : $this->officialLetters()->where('recipient_type', 'notice')->where('status', 'issued')->pluck('target_entity_id');
+            if ($targets->pluck('target_entity_id')->diff($issued)->isEmpty()) {
+                return true;
+            }
+        }
         if ($this->relationLoaded('authorityApprovals')) {
             return $this->authorityApprovals->isNotEmpty();
         }
@@ -371,6 +393,27 @@ class Application extends Model
             return false;
         }
 
-        return $this->hasResolvedAuthorityApprovals();
+        return $this->hasResolvedAuthorityApprovals() && $this->unsentLetterTargets()->isEmpty();
+    }
+
+    public function unsentLetterTargets(): \Illuminate\Support\Collection
+    {
+        // Use the saved recipients so subsequent changes to routing rules do not change a pending decision.
+        $targets = collect(data_get($this->metadata, 'requirements.official_book_targets', []));
+        if ($targets->isEmpty() || ! $this->canManageLetterRecipients()) {
+            return collect();
+        }
+
+        $approvals = $this->authorityApprovals->pluck('entity_id');
+        $latestNotices = $targets->contains('approval_code', RfcRouting::NOTICE)
+            ? $this->officialLetters->where('recipient_type', 'notice')->sortByDesc('id')->unique('target_entity_id')
+                ->where('status', 'issued')->pluck('target_entity_id')
+            : collect();
+
+        return $targets->filter(function ($target) use ($approvals, $latestNotices) {
+            $sent = ($target['approval_code'] ?? null) === RfcRouting::NOTICE ? $latestNotices : $approvals;
+
+            return filled($target['target_entity_id'] ?? null) && ! $sent->contains($target['target_entity_id']);
+        });
     }
 }

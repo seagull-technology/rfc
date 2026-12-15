@@ -25,6 +25,8 @@ use App\Rules\SupportRequirementNotesRequired;
 use App\Services\ApprovalRoutingService;
 use App\Services\Gsb\CrewIdentityVerificationService;
 use App\Services\StudentRegistrationLookupService;
+use App\Support\AmmanGovernorForm;
+use App\Support\RfcRouting;
 use App\Support\ApplicantRequestOverview;
 use App\Support\JordanBusinessDays;
 use App\Support\LocationSupportRequirements;
@@ -359,7 +361,7 @@ class ApplicationController extends Controller
             $submission = $record->annexSubmissions()->create([
                 'submitted_by_user_id' => $user->getKey(),
                 'status' => ApplicationAnnexSubmission::STATUS_SUBMITTED,
-                'payload' => $this->annexMetadata($validated, (array) data_get($metadata, 'annex', []), (int) $user->getKey()),
+                'payload' => $this->annexMetadata($validated, (array) data_get($metadata, 'annex', []), $user),
                 'previous_payload' => (array) data_get($metadata, 'annex', []),
                 'submitted_at' => $submittedAt,
             ]);
@@ -1088,6 +1090,22 @@ class ApplicationController extends Controller
     /**
      * @return array<string, mixed>
      */
+    private function siteScopeRules(Request $request): array
+    {
+        return [
+            'filming_locations.*.site_scopes' => ['nullable', 'array', 'max:'.count(RfcRouting::SITES)],
+            'filming_locations.*.site_scopes.*' => ['bail', 'string', Rule::in(array_keys(RfcRouting::SITES)),
+                static function (string $attribute, string $value, $fail) use ($request): void {
+                    $index = explode('.', $attribute)[1];
+                    $area = RfcRouting::SITES[$value];
+                    if ($area && $request->input("filming_locations.$index.governorate") !== $area) {
+                        $fail(__('rfc_routing.wrong_area'));
+                    }
+                },
+            ],
+        ];
+    }
+
     private function filmingLocationLookupOptions(): array
     {
         $governorates = Governorate::query()
@@ -1893,11 +1911,12 @@ class ApplicationController extends Controller
             'cast_crew.*.identity_verification_category' => ['nullable', Rule::in(['jordanian', 'foreign'])],
             'filming_locations' => ['nullable', 'array'],
             'filming_locations.*.location_key' => ['nullable', 'string', 'max:100'],
-            'filming_locations.*.governorate' => ['nullable', 'string', Rule::in($governorateCodes)],
-            'filming_locations.*.location_name' => ['nullable', 'string', 'max:255'],
+            'filming_locations.*.governorate' => ['required', 'string', Rule::in($governorateCodes)],
+            'filming_locations.*.location_name' => ['required_if:filming_locations.*.governorate,amman', 'nullable', 'string', 'max:255'],
             'filming_locations.*.address' => ['required', 'string', 'max:500', new SafeExternalUrlOrText],
             'filming_locations.*.nature' => ['nullable', 'string', 'max:255'],
             'filming_locations.*.location_type' => ['nullable', 'string', Rule::in($locationTypeCodes), $this->locationTypeBelongsToGovernorateRule($request, 'filming_locations')],
+            ...$this->siteScopeRules($request),
             'filming_locations.*.special_requirements' => ['nullable', 'array'],
             'filming_locations.*.special_requirements.*' => ['nullable', 'string', Rule::in($specialRequirementCodes)],
             'filming_locations.*.support_requirements' => ['nullable', 'array'],
@@ -1907,8 +1926,8 @@ class ApplicationController extends Controller
             'filming_locations.*.support_requirements.*.time_from' => ['nullable', 'date_format:H:i'],
             'filming_locations.*.support_requirements.*.time_to' => ['nullable', 'date_format:H:i'],
             'filming_locations.*.support_requirements.*.notes' => [new SupportRequirementNotesRequired, 'nullable', 'string', 'max:1000'],
-            'filming_locations.*.start_date' => ['nullable', 'date', 'after_or_equal:today', $this->filmingLocationStartRespectsApprovalLeadTimeRule($request, 'filming_locations', $locationTypeApprovalDays)],
-            'filming_locations.*.end_date' => ['nullable', 'date'],
+            'filming_locations.*.start_date' => ['required_if:filming_locations.*.governorate,amman', 'nullable', 'date', 'after_or_equal:today', $this->filmingLocationStartRespectsApprovalLeadTimeRule($request, 'filming_locations', $locationTypeApprovalDays)],
+            'filming_locations.*.end_date' => ['required_if:filming_locations.*.governorate,amman', 'nullable', 'date', 'after_or_equal:filming_locations.*.start_date'],
             'location_support_requirements' => ['nullable', 'array'],
             'location_support_requirements.*.requirement_key' => ['nullable', 'string', 'max:100'],
             'location_support_requirements.*.authority' => ['nullable', 'string', Rule::in($supportAuthorityCodes)],
@@ -1942,6 +1961,7 @@ class ApplicationController extends Controller
             'equipment_travelers.*.passport_image_mime_type' => ['nullable', 'string', 'max:255'],
             'equipment_travelers.*.passport_image_size' => ['nullable', 'integer', 'min:0'],
             'equipment_travelers.*.passport_image_uploaded_at' => ['nullable', 'string', 'max:255'],
+            'foreign_crew_luggage' => ['nullable', Rule::in(['yes', 'no'])],
             'traveler_equipment_acknowledged' => $travelerEquipmentAcknowledgementRules,
             'shipping_equipment_acknowledged' => $shippingEquipmentAcknowledgementRules,
             'imported_equipment' => ['nullable', 'array'],
@@ -2007,6 +2027,7 @@ class ApplicationController extends Controller
             'governmental_scenes.*.scene_description' => ['nullable', 'string', 'max:1000'],
             'governmental_scenes.*.filming_date' => ['nullable', 'date'],
             'governmental_scenes_confirmed' => ['nullable', 'boolean'],
+            ...AmmanGovernorForm::rules($request),
             ...$this->projectNeedsConditionalValidationRules($request, $equipmentCategoryCodes, $equipmentEntryPointCodes, $airportCodes),
             'supporting_notes' => ['nullable', 'string', 'max:3000'],
         ];
@@ -2108,11 +2129,12 @@ class ApplicationController extends Controller
             'cast_crew.*.identity_verification_category' => ['nullable', Rule::in(['jordanian', 'foreign'])],
             'filming_locations' => ['nullable', 'array'],
             'filming_locations.*.location_key' => ['nullable', 'string', 'max:100'],
-            'filming_locations.*.governorate' => ['nullable', 'string', Rule::in($governorateCodes)],
-            'filming_locations.*.location_name' => ['nullable', 'string', 'max:255'],
+            'filming_locations.*.governorate' => ['required', 'string', Rule::in($governorateCodes)],
+            'filming_locations.*.location_name' => ['required_if:filming_locations.*.governorate,amman', 'nullable', 'string', 'max:255'],
             'filming_locations.*.address' => ['required', 'string', 'max:500', new SafeExternalUrlOrText],
             'filming_locations.*.nature' => ['nullable', 'string', 'max:255'],
             'filming_locations.*.location_type' => ['nullable', 'string', Rule::in($locationTypeCodes), $this->locationTypeBelongsToGovernorateRule($request, 'filming_locations')],
+            ...$this->siteScopeRules($request),
             'filming_locations.*.special_requirements' => ['nullable', 'array'],
             'filming_locations.*.special_requirements.*' => ['nullable', 'string', Rule::in($specialRequirementCodes)],
             'filming_locations.*.support_requirements' => ['nullable', 'array'],
@@ -2122,8 +2144,8 @@ class ApplicationController extends Controller
             'filming_locations.*.support_requirements.*.time_from' => ['nullable', 'date_format:H:i'],
             'filming_locations.*.support_requirements.*.time_to' => ['nullable', 'date_format:H:i'],
             'filming_locations.*.support_requirements.*.notes' => [new SupportRequirementNotesRequired, 'nullable', 'string', 'max:1000'],
-            'filming_locations.*.start_date' => ['nullable', 'date', 'after_or_equal:today', $this->filmingLocationStartRespectsApprovalLeadTimeRule($request, 'filming_locations', $locationTypeApprovalDays)],
-            'filming_locations.*.end_date' => ['nullable', 'date'],
+            'filming_locations.*.start_date' => ['required_if:filming_locations.*.governorate,amman', 'nullable', 'date', 'after_or_equal:today', $this->filmingLocationStartRespectsApprovalLeadTimeRule($request, 'filming_locations', $locationTypeApprovalDays)],
+            'filming_locations.*.end_date' => ['required_if:filming_locations.*.governorate,amman', 'nullable', 'date', 'after_or_equal:filming_locations.*.start_date'],
             'location_support_requirements' => ['nullable', 'array'],
             'location_support_requirements.*.requirement_key' => ['nullable', 'string', 'max:100'],
             'location_support_requirements.*.authority' => ['nullable', 'string', Rule::in($supportAuthorityCodes)],
@@ -2157,6 +2179,7 @@ class ApplicationController extends Controller
             'equipment_travelers.*.passport_image_mime_type' => ['nullable', 'string', 'max:255'],
             'equipment_travelers.*.passport_image_size' => ['nullable', 'integer', 'min:0'],
             'equipment_travelers.*.passport_image_uploaded_at' => ['nullable', 'string', 'max:255'],
+            'foreign_crew_luggage' => ['nullable', Rule::in(['yes', 'no'])],
             'traveler_equipment_acknowledged' => $travelerEquipmentAcknowledgementRules,
             'shipping_equipment_acknowledged' => $shippingEquipmentAcknowledgementRules,
             'imported_equipment' => ['nullable', 'array'],
@@ -2222,6 +2245,7 @@ class ApplicationController extends Controller
             'governmental_scenes.*.scene_description' => ['nullable', 'string', 'max:1000'],
             'governmental_scenes.*.filming_date' => ['nullable', 'date'],
             'governmental_scenes_confirmed' => ['nullable', 'boolean'],
+            ...AmmanGovernorForm::rules($request),
             ...$this->projectNeedsConditionalValidationRules($request, $equipmentCategoryCodes, $equipmentEntryPointCodes, $airportCodes),
         ];
 
@@ -2896,12 +2920,14 @@ class ApplicationController extends Controller
             'work_content_summary_attachment_size' => data_get($annex, 'work_content_summary.attachment_size'),
             'work_content_summary_attachment_uploaded_at' => data_get($annex, 'work_content_summary.attachment_uploaded_at'),
             'cast_crew' => (array) data_get($annex, 'cast_crew', []),
+            'amman_governor' => data_get($annex, 'amman_governor', []),
             'filming_locations' => (array) data_get($annex, 'filming_locations', []),
             'location_support_requirements' => (array) data_get($annex, 'location_support_requirements', []),
             'special_location_requirements' => (array) data_get($annex, 'special_location_requirements', []),
             'safety_guidelines_acknowledged' => data_get($annex, 'safety_guidelines.acknowledged') ? '1' : '0',
             'safety_guidelines_notes' => data_get($annex, 'safety_guidelines.notes'),
             'equipment_travelers' => (array) data_get($annex, 'equipment_travelers', []),
+            'foreign_crew_luggage' => data_get($annex, 'foreign_crew_luggage'),
             'traveler_equipment_acknowledged' => data_get($annex, 'traveler_equipment_acknowledged') ? '1' : '0',
             'shipping_equipment_acknowledged' => data_get($annex, 'shipping_equipment_acknowledged') ? '1' : '0',
             'imported_equipment' => (array) data_get($annex, 'imported_equipment', []),
@@ -2923,7 +2949,7 @@ class ApplicationController extends Controller
      * @param  array<string, mixed>  $validated
      * @return array<string, mixed>
      */
-    private function applicationAttributes(array $validated, ?Entity $entity = null, ?User $user = null, array $existingAnnex = []): array
+    private function applicationAttributes(array $validated, Entity $entity, User $user, array $existingAnnex = []): array
     {
         $workCategory = $this->normalizedSingleWorkCategory($validated);
         $workCategories = $workCategory ? [$workCategory] : [];
@@ -2996,7 +3022,7 @@ class ApplicationController extends Controller
                     'required_approvals' => [],
                     'supporting_notes' => ($validated['supporting_notes'] ?? null) ?: null,
                 ],
-                'annex' => $this->annexMetadata($validated, $existingAnnex, $user?->getKey()),
+                'annex' => $this->annexMetadata($validated, $existingAnnex, $user),
             ],
         ];
     }
@@ -3005,9 +3031,10 @@ class ApplicationController extends Controller
      * @param  array<string, mixed>  $validated
      * @return array<string, mixed>
      */
-    private function annexMetadata(array $validated, array $existingAnnex = [], ?int $verificationUserId = null): array
+    private function annexMetadata(array $validated, array $existingAnnex, User $user): array
     {
         $filmingLocations = $this->filmingLocationRows((array) ($validated['filming_locations'] ?? []));
+        $governorForm = AmmanGovernorForm::snapshot($validated, $filmingLocations, $existingAnnex, $user);
         $locationSupportRequirements = array_key_exists('location_support_requirements', $validated)
             ? LocationSupportRequirements::normalize(
                 $this->hydrateLocationSupportRequirementReferences((array) $validated['location_support_requirements']),
@@ -3076,8 +3103,9 @@ class ApplicationController extends Controller
             'cast_crew' => $this->castCrewRows(
                 (array) ($validated['cast_crew'] ?? []),
                 (array) data_get($existingAnnex, 'cast_crew', []),
-                $verificationUserId,
+                $user->getKey(),
             ),
+            ...($governorForm ? ['amman_governor' => $governorForm] : []),
             'filming_locations' => $filmingLocations,
             'location_support_requirements' => $locationSupportRequirements,
             'special_location_requirements' => $specialLocationRequirements,
@@ -3089,6 +3117,7 @@ class ApplicationController extends Controller
                 (array) ($validated['equipment_travelers'] ?? []),
                 (array) data_get($existingAnnex, 'equipment_travelers', []),
             ),
+            'foreign_crew_luggage' => $validated['foreign_crew_luggage'] ?? null,
             'traveler_equipment_acknowledged' => (bool) ($validated['traveler_equipment_acknowledged'] ?? false),
             'shipping_equipment_acknowledged' => (bool) ($validated['shipping_equipment_acknowledged'] ?? false),
             'imported_equipment' => $this->importedEquipmentRows(
@@ -3374,6 +3403,7 @@ class ApplicationController extends Controller
                 $attachment = $this->importedEquipmentAttachmentMetadata($row, $existingRow);
                 $normalized = [
                     'transport_group' => 'shipping',
+                    'classification' => $this->nullableTrimmedString($row['classification'] ?? null),
                     'shipping_company_name' => $this->nullableTrimmedString($row['shipping_company_name'] ?? null),
                     'invoice_number' => $this->nullableTrimmedString($row['invoice_number'] ?? null),
                     'bill_of_lading_number' => $this->nullableTrimmedString($row['bill_of_lading_number'] ?? null),
@@ -3471,8 +3501,12 @@ class ApplicationController extends Controller
      */
     private function filmingLocationRows(array $rows): array
     {
-        $locations = collect($this->filledRows($rows, ['location_key', 'governorate', 'location_name', 'address', 'nature', 'location_type', 'special_requirements', 'support_requirements', 'start_date', 'end_date']))
+        $locations = collect($this->filledRows($rows, ['location_key', 'governorate', 'location_name', 'address', 'nature', 'location_type', 'site_scopes', 'special_requirements', 'support_requirements', 'start_date', 'end_date', 'venue_number', 'amman_start', 'amman_end']))
             ->map(function (array $row): array {
+                if ($row['governorate'] !== 'amman') {
+                    unset($row['venue_number'], $row['amman_start'], $row['amman_end']);
+                }
+                $row['site_scopes'] = array_values(array_unique((array) ($row['site_scopes'] ?? [])));
                 $row['special_requirements'] = collect((array) ($row['special_requirements'] ?? []))
                     ->map(fn ($value): string => trim((string) $value))
                     ->filter(fn (string $value): bool => filled($value))

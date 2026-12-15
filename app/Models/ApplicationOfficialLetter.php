@@ -68,9 +68,28 @@ class ApplicationOfficialLetter extends Model
         return __('app.official_letters.statuses.'.Str::lower($this->status ?: 'draft'));
     }
 
+    public function isNotice(): bool
+    {
+        return $this->recipient_type === 'notice';
+    }
+
     public function isApplicantLetter(): bool
     {
         return $this->recipient_type === 'applicant';
+    }
+
+    public function hasFormalClosing(): bool
+    {
+        return str_contains((string) $this->body, 'وتفضلوا بقبول فائق الاحترام');
+    }
+
+    public function recipientLabel(): string
+    {
+        if ($this->recipient_prefix === $this->recipientDisplayName()) {
+            return __('app.official_letters.recipient_name');
+        }
+
+        return $this->recipient_prefix ?: __('app.official_letters.recipient_prefix');
     }
 
     public function recipientDisplayName(): string

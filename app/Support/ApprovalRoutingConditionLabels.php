@@ -27,6 +27,16 @@ class ApprovalRoutingConditionLabels
 
     public static function annexFlagLabel(string $value): string
     {
+        if ($value === 'foreign_crew_luggage') {
+            return __('rfc_routing.foreign');
+        }
+        if ($value === 'all_productions') {
+            return __('rfc_routing.all');
+        }
+        if (str_starts_with($value, 'site_') && array_key_exists(substr($value, 5), RfcRouting::SITES)) {
+            return __('rfc_routing.sites.'.substr($value, 5));
+        }
+
         foreach (self::lookupFlagPrefixes() as $prefix => $type) {
             $label = self::lookupFlagLabel($value, $prefix, $type);
 

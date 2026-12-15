@@ -87,13 +87,13 @@
                     <div class="mb-2"><span class="form-label px-2">{{ __('app.official_letters.letter_date') }}:</span> <span>{{ $letter->letter_date?->format('Y-m-d') ?: __('app.dashboard.not_available') }}</span></div>
                     <div class="mb-2"><span class="form-label px-2">{{ __('app.official_letters.serial_number') }}:</span> <span>{{ $letter->serial_number ?: __('app.dashboard.not_available') }}</span></div>
                     <div class="mb-2"><span class="form-label px-2">{{ __('app.official_letters.target_entity') }}:</span> <span>{{ $letter->recipientDisplayName() }}</span></div>
-                    <div class="mb-2"><span class="form-label px-2">{{ $letter->recipient_prefix ?: __('app.official_letters.recipient_prefix') }}:</span> <span>{{ $letter->recipient_name }}</span></div>
+                    <div class="mb-2"><span class="form-label px-2">{{ $letter->recipientLabel() }}:</span> <span>{{ $letter->recipient_name }}</span></div>
                 </div>
                 <div class="subject mt-3">
                     <span class="form-label px-2">{{ __('app.official_letters.subject') }}:</span>
                     <span>{{ $letter->subject }}</span>
                 </div>
-                <div class="content mt-4 text-break" style="white-space: pre-line;">{{ $letter->body }}</div>
+                <div class="content mt-4 text-break" dir="auto" style="white-space: pre-line;">{{ $letter->body }}</div>
                 @if (filled($letter->attachments))
                     <div class="attachments pt-4">
                         <h6 class="fw-bold mb-3">{{ __('app.official_letters.attachments') }}</h6>
@@ -107,8 +107,10 @@
                         </ul>
                     </div>
                 @endif
-                <p class="text-center pt-4 mb-1">{{ __('app.official_letters.formal_thanks') }}</p>
-                <p class="text-center mb-0">{{ __('app.official_letters.formal_respect') }}</p>
+                @unless ($letter->hasFormalClosing())
+                    <p class="text-center pt-4 mb-1">{{ __('app.official_letters.formal_thanks') }}</p>
+                    <p class="text-center mb-0">{{ __('app.official_letters.formal_respect') }}</p>
+                @endunless
             </div>
         </div>
         <div class="offcanvas-footer border-top">

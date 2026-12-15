@@ -46,6 +46,7 @@ async function fixture(errorFields, verify, options = {}) {
       <form id="form-wizard1" action="https://form-verification.invalid/save" method="post" enctype="multipart/form-data" target="saved-result" data-validation-error-fields="${errors}" data-validation-focus-fieldset="" data-validation-focus-tab="" data-validation-focus-drawer="">
         <ul><li id="step1">General information</li><li id="step2">Requirements</li></ul>
         <fieldset><input name="project_name" value="Preserved title">
+          ${options.routing || ''}
           <div class="streamit-tabs"><button type="button" class="active" data-bs-toggle="pill" data-bs-target="#producer_tab">Producer</button><button type="button" data-bs-toggle="pill" data-bs-target="#director_tab">Director</button></div>
           <div class="tab-pane active show" id="producer_tab"><input name="producer_name" value="Fixture Producer"></div>
           <div class="tab-pane" id="director_tab"><input name="director_email" value="invalid"></div>
@@ -83,6 +84,51 @@ async function fixture(errorFields, verify, options = {}) {
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     try { await verify(page, submissions); } finally { await context.close(); }
 }
+
+test('routing preview distinguishes notices, approvals, location pairs and populated shipments', async () => {
+    const rule = (name, code, flags, areas = []) => ({
+        target_entity_name: name, target_entity_code: name, approval_code: code,
+        conditions: { annex_flags: flags, governorates: areas }
+    });
+    const rules = [
+        rule('PSD', 'information_only', ['all_productions']),
+        rule('PSD', 'public_security', ['special_requirement_road_closures']),
+        rule('Governor', 'capital_governor', [], ['amman']),
+        rule('Wrong area', 'education', ['location_type_government_schools'], ['amman']),
+        rule('Zone', 'aqaba_zone', ['site_wadi_rum']),
+        rule('Customs', 'customs', ['imported_equipment_shipping_method_shipping', 'foreign_crew_luggage']),
+        rule('TRC', 'telecom', ['imported_equipment_category_walkies'])
+    ];
+    const routing = `
+        <input name="filming_locations[0][governorate]" value="amman">
+        <input name="filming_locations[0][location_type]" value="private_location">
+        <input name="filming_locations[1][governorate]" value="aqaba">
+        <input name="filming_locations[1][location_type]" value="government_schools">
+        <input id="zone" type="checkbox" name="filming_locations[1][site_scopes][]" value="wadi_rum" checked>
+        <input id="road" type="checkbox" name="filming_locations[0][special_requirements][]" value="road_closures">
+        <input type="hidden" name="imported_equipment[shipping_1][transport_group]" value="shipping">
+        <input id="shipping" name="imported_equipment[shipping_1][invoice_number]">
+        <input type="hidden" name="imported_equipment[1][transport_group]" value="traveler">
+        <input name="imported_equipment[1][classification]" value="walkies">
+        <select id="foreign" name="foreign_crew_luggage"><option>no</option><option>yes</option></select>
+        <div data-approval-route-preview data-rules='${JSON.stringify(rules)}' data-notice-label="FYI" data-status-label="Approval">
+            <ul data-approval-route-list></ul>
+        </div>`;
+    await fixture([], async page => {
+        const items = page.locator('[data-approval-route-list] li');
+        assert.deepEqual(await items.allTextContents(), ['GovernorApproval', 'ZoneApproval', 'TRCApproval', 'PSDFYI']);
+        await page.check('#road');
+        await page.uncheck('#zone');
+        await page.fill('#shipping', 'INV-01');
+        await items.filter({ hasText: 'Customs' }).waitFor();
+        assert.deepEqual(await items.allTextContents(), ['PSDApproval', 'GovernorApproval', 'CustomsApproval', 'TRCApproval']);
+        await page.fill('#shipping', '');
+        await items.filter({ hasText: 'Customs' }).waitFor({ state: 'detached' });
+        await page.selectOption('#foreign', 'yes');
+        await items.filter({ hasText: 'Customs' }).waitFor();
+        assert.equal(await items.count(), 4);
+    }, { routing });
+});
 
 test('requirement errors open the requirements page, highlight affected rows and ignore legacy/hidden duplicates', async () => {
     await fixture(['production_terms_accepted', 'work_content_summary_synopsis', 'filming_locations.0.address'], async page => {

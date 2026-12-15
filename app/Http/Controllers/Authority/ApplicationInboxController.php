@@ -8,6 +8,7 @@ use App\Models\ApplicationAuthorityApproval;
 use App\Models\ApplicationAuthorityChangeRequest;
 use App\Models\ApplicationCorrespondence;
 use App\Models\ApplicationDocument;
+use App\Models\ApplicationOfficialLetter;
 use App\Models\Entity;
 use App\Models\User;
 use App\Notifications\InboxMessageNotification;
@@ -70,6 +71,11 @@ class ApplicationInboxController extends Controller
         return view('authority.applications.index', [
             'user' => $user,
             'entity' => $entity,
+            'notices' => ApplicationOfficialLetter::query()
+                ->where('target_entity_id', $entity->id)->where('recipient_type', 'notice')
+                ->where('status', 'issued')->latest('issued_at')
+                ->paginate(10, ['serial_number', 'subject', 'issued_at', 'recipient_name', 'body', 'attachments'], 'notices_page')
+                ->withQueryString(),
             'approvals' => $approvals,
             'approvalSignals' => $approvalSignals,
             'approvalSlaSignals' => $approvalSlaSignals,
@@ -576,6 +582,14 @@ class ApplicationInboxController extends Controller
      */
     private function authorityAnnexSections(FilmApplication $application, ApplicationAuthorityApproval $approval): array
     {
+        // A governorate-only rule must not fall back to the full set of populated forms.
+        if ($approval->authority_code === 'capital_governor') {
+            return ['filming_locations'];
+        }
+        if (in_array($approval->authority_code, \App\Support\RfcRouting::REVIEW_ONLY, true)) {
+            return ['imported_equipment'];
+        }
+
         $annexFlags = collect((array) data_get($approval->routingRule?->conditions ?? [], 'annex_flags', []))
             ->filter(fn ($flag): bool => filled($flag))
             ->map(fn ($flag): string => (string) $flag)
@@ -597,6 +611,13 @@ class ApplicationInboxController extends Controller
      */
     private function annexSectionsForRoutingFlag(string $flag): array
     {
+        if (str_starts_with($flag, 'site_') || str_starts_with($flag, 'location_type_')) {
+            return ['filming_locations'];
+        }
+        if (str_starts_with($flag, 'imported_equipment_') || $flag === 'foreign_crew_luggage') {
+            return ['equipment_travelers', 'imported_equipment'];
+        }
+
         return match ($flag) {
             'work_content_confirmed' => ['work_content_summary'],
             'cast_crew' => ['cast_crew'],

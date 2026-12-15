@@ -73,7 +73,8 @@ class ApplicationWorkflowRegistry
             ->values()
             ->all();
 
-        return array_values(array_unique([...$codes, ...$dynamicCodes]));
+        // A notice never confers approval responsibilities or access to legacy requests.
+        return array_values(array_diff(array_unique([...$codes, ...$dynamicCodes]), [RfcRouting::NOTICE]));
     }
 
     private static function isStructuredAuthorityEntry(mixed $entry): bool

@@ -1,6 +1,10 @@
 <?php
 
 return [
+    'after' => 'The :attribute must be after :date.',
+    'required_if' => 'The :attribute field is required.',
+    'before_or_equal' => 'The :attribute must be on or before :date.',
+    'date_format' => 'The :attribute field must match the format :format.',
     'location_support_requirement_authority' => 'The selected filming-location requirement is not available for this authority.',
     'accepted' => 'The :attribute field must be accepted.',
     'after_or_equal' => 'The :attribute field must be a date after or equal to :date.',
@@ -62,6 +66,24 @@ return [
     ],
 
     'attributes' => [
+        'amman_governor' => 'Governor of Amman form',
+        'amman_governor.event_type' => 'Governor of Amman form – Event type',
+        'amman_governor.subject' => 'Governor of Amman form – Subject',
+        'amman_governor.organizer' => 'Governor of Amman form – Organizing entity',
+        'amman_governor.organizer_number' => 'Governor of Amman form – Organizer’s national establishment number',
+        'amman_governor.role' => 'Governor of Amman form – Participation',
+        'amman_governor.national_id' => 'Governor of Amman form – Applicant’s national number',
+        'amman_governor.phone' => 'Governor of Amman form – Organizer’s phone number',
+        'amman_governor.previous' => 'Governor of Amman form – Have you previously applied to the Governor of Amman?',
+        'amman_governor.last_date' => 'Governor of Amman form – Last event date',
+        'amman_governor.confirmed' => 'Governor of Amman form – Applicant signature',
+        'filming_locations.*.venue_number' => 'Venue’s national establishment number',
+        'filming_locations.*.amman_start' => 'Start time',
+        'filming_locations.*.amman_end' => 'End time',
+        'filming_locations.*.start_date' => 'Start date',
+        'filming_locations.*.end_date' => 'End date',
+        'filming_locations.*.location_name' => 'Venue name',
+        'filming_locations.*.governorate' => 'Governorate',
         'address' => 'address',
         'birth_date' => 'date of birth',
         'company_capital' => 'company capital',

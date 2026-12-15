@@ -67,9 +67,19 @@
         @if (data_get($application->metadata, 'requirements.review_forest_authority'))
             <div class="alert alert-warning">{{ __('app.routing.forest_review') }}</div>
         @endif
+        @if (! $isDirectoryMode && !empty($routingReminders))
+            <div class="alert alert-warning">
+                <strong>{{ __('rfc_routing.check') }}</strong>
+                <ul class="mb-0">
+                    @foreach ($routingReminders as $item)
+                        <li>{{ __('rfc_routing.check_'.$item) }}</li>
+                    @endforeach
+                </ul>
+            </div>
+        @endif
         @if ($recipientOptions->isNotEmpty())
             @php
-                $draftIds = $letters->where('recipient_type', 'authority')->pluck('target_entity_id');
+                $draftIds = $letters->whereIn('recipient_type', ['authority', 'notice'])->pluck('target_entity_id');
                 $sentIds = $letters->where('status', 'issued')->pluck('target_entity_id')
                     ->merge($application->authorityApprovals->pluck('entity_id'));
             @endphp
@@ -127,7 +137,7 @@
                                 <div class="list-group-item official-letter-list-item">
                                     <button class="official-letter-open-button" type="button" data-bs-toggle="offcanvas" data-bs-target="#{{ $officialLetterViewId($letter) }}" aria-controls="{{ $officialLetterViewId($letter) }}">
                                         <img src="{{ asset('images/envelope.png') }}" alt="" class="official-letter-envelope">
-                                        <span class="official-letter-list-title">{{ $letter->subject }}</span>
+                                        <span class="official-letter-list-title">@if ($letter->isNotice())<span class="badge bg-info text-dark">{{ __('rfc_routing.notice') }}</span> @endif{{ $letter->subject }}</span>
                                     </button>
 
                                     <div class="official-letter-list-meta">
@@ -200,7 +210,7 @@
                                     <div class="text-muted small">{{ implode(' · ', $reasons->get($letter->target_entity_id) ?? []) }}</div>
                                 </td>
                                 <td>{{ $letter->serial_number ?: __('app.dashboard.not_available') }}</td>
-                                <td>{{ $letter->subject }}</td>
+                                <td>@if ($letter->isNotice())<span class="badge bg-info text-dark">{{ __('rfc_routing.notice') }}</span> @endif{{ $letter->subject }}</td>
                                 <td>{{ $letter->letter_date?->format('Y-m-d') ?: __('app.dashboard.not_available') }}</td>
                                 <td><span class="badge bg-{{ $letterIsSent ? 'success' : 'secondary' }}">{{ $letter->localizedStatus() }}</span></td>
                                 <td class="admin-official-letter-action-cell">
@@ -289,13 +299,13 @@
                     <div><span class="form-label px-2">{{ __('app.official_letters.letter_date') }}:</span> <span>{{ $letter->letter_date?->format('Y-m-d') ?: __('app.dashboard.not_available') }}</span></div>
                     <div><span class="form-label px-2">{{ __('app.official_letters.serial_number') }}:</span> <span>{{ $letter->serial_number ?: __('app.dashboard.not_available') }}</span></div>
                     <div><span class="form-label px-2">{{ __('app.official_letters.target_entity') }}:</span> <span>{{ $letter->recipientDisplayName() }}</span></div>
-                    <div><span class="form-label px-2">{{ $letter->recipient_prefix ?: __('app.official_letters.recipient_prefix') }}:</span> <span>{{ $letter->recipient_name }}</span></div>
+                    <div><span class="form-label px-2">{{ $letter->recipientLabel() }}:</span> <span>{{ $letter->recipient_name }}</span></div>
                 </div>
                 <div class="subject mt-3">
                     <span class="form-label px-2">{{ __('app.official_letters.subject') }}:</span>
-                    <span>{{ $letter->subject }}</span>
+                    <span>@if ($letter->isNotice())<span class="badge bg-info text-dark">{{ __('rfc_routing.notice') }}</span> @endif{{ $letter->subject }}</span>
                 </div>
-                <div class="content mt-4 text-break" style="white-space: pre-line;">{{ $letter->body }}</div>
+                <div class="content mt-4 text-break" dir="auto" style="white-space: pre-line;">{{ $letter->body }}</div>
                 @if (filled($letter->attachments))
                     <div class="attachments pt-4">
                         <h6 class="fw-bold mb-3">{{ __('app.official_letters.attachments') }}</h6>
@@ -306,8 +316,10 @@
                         </ul>
                     </div>
                 @endif
-                <p class="text-center pt-4 mb-1">{{ __('app.official_letters.formal_thanks') }}</p>
-                <p class="text-center mb-0">{{ __('app.official_letters.formal_respect') }}</p>
+                @unless ($letter->hasFormalClosing())
+                    <p class="text-center pt-4 mb-1">{{ __('app.official_letters.formal_thanks') }}</p>
+                    <p class="text-center mb-0">{{ __('app.official_letters.formal_respect') }}</p>
+                @endunless
             </div>
         </div>
         <div class="offcanvas-footer border-top">
@@ -324,7 +336,7 @@
             <form id="{{ $officialLetterSendId($letter) }}" method="POST" action="{{ route('admin.applications.official-letters.send', [$application, $letter]) }}"
                 data-application-submit-confirm
                 data-confirm-title="{{ __('app.official_letters.send_confirm_title') }}"
-                data-confirm-text="{{ $letter->isApplicantLetter() ? __('app.official_letters.send_confirm_body_applicant', ['entity' => $letter->recipientDisplayName()]) : __('app.official_letters.send_confirm_body', ['entity' => $letter->recipientDisplayName()]) }}"
+                data-confirm-text="{{ $letter->isNotice() ? __('rfc_routing.notice_help') : ($letter->isApplicantLetter() ? __('app.official_letters.send_confirm_body_applicant', ['entity' => $letter->recipientDisplayName()]) : __('app.official_letters.send_confirm_body', ['entity' => $letter->recipientDisplayName()])) }}"
                 data-confirm-button="{{ __('app.official_letters.send_confirm_button') }}"
                 data-cancel-button="{{ __('app.official_letters.cancel_send_action') }}">
                 @csrf

@@ -25,6 +25,7 @@ use App\Services\AuthorityEscalationService;
 use App\Services\Gsb\CrewIdentityVerificationService;
 use App\Services\Gsb\IndividualPersonalInfoLookupService;
 use App\Support\MinistryInteriorPersonalDetails;
+use App\Support\PublicSecurityLetter;
 use Database\Seeders\AccessControlSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
@@ -41,6 +42,7 @@ use Mockery;
 use Spatie\Permission\PermissionRegistrar;
 use Tests\Concerns\ChecksStudentRequestEligibility;
 use Tests\Concerns\ChecksSubmissionDelivery;
+use Tests\Fixtures\AmmanGovernor;
 use Tests\TestCase;
 
 class ApplicationWorkflowTest extends TestCase
@@ -48,6 +50,123 @@ class ApplicationWorkflowTest extends TestCase
     use ChecksStudentRequestEligibility;
     use ChecksSubmissionDelivery;
     use RefreshDatabase;
+
+    public function test_amman_governor_form_follows_the_filming_locations_and_is_rechecked_at_submission(): void
+    {
+        $this->refreshApplicationWithLocale('en');
+        $this->seed(AccessControlSeeder::class);
+        [$user] = $this->createApplicantContext();
+        $payload = $this->applicationPayload();
+        $payload['filming_locations'][] = [
+            'governorate' => 'amman',
+            'location_name' => 'Studio Alpha',
+            'address' => 'Amman',
+            'location_type' => 'public_locations',
+            'nature' => 'Street',
+            'start_date' => now()->addDays(40)->toDateString(),
+            'end_date' => now()->addDays(40)->toDateString(),
+            'venue_number' => '112345678',
+        ] + AmmanGovernor::HOURS;
+        $this->actingAs($user)->postJson(route('applications.store'), $payload)
+            ->assertUnprocessable()->assertJsonValidationErrors('amman_governor');
+
+        $payload['amman_governor'] = ['previous' => 'yes', 'confirmed' => '0', 'national_id' => '123'] + AmmanGovernor::FORM;
+        $payload['filming_locations'][1]['amman_end'] = '07:00';
+        $this->postJson(route('applications.store'), $payload)->assertUnprocessable()->assertJsonValidationErrors([
+            'amman_governor.last_date', 'amman_governor.confirmed', 'amman_governor.national_id', 'filming_locations.1.amman_end',
+        ]);
+
+        $payload['filming_locations'][1]['amman_end'] = '18:00';
+        $payload['amman_governor'] = AmmanGovernor::FORM + ['last_date' => '2021-02-02', 'signed_by' => 0, 'applicant_name' => 'Fake'];
+        $this->post(route('applications.store'), $payload)->assertSessionHasNoErrors();
+        $application = Application::firstOrFail();
+        $annex = $application->metadata['annex'];
+        $this->assertSame('maan', $annex['filming_locations'][0]['governorate']);
+        $this->assertSame($user->name, $annex['amman_governor']['applicant_name']);
+        $this->assertSame($user->getKey(), $annex['amman_governor']['signed_by']);
+        $this->assertArrayNotHasKey('last_date', $annex['amman_governor']);
+        $this->get(route('applications.forms.print', $application).'?form=amman_governor')
+            ->assertOk()->assertSeeText('Studio Alpha')->assertSeeText('112345678')->assertSeeText('08:00')
+            ->assertSeeText('0123456789')->assertDontSeeText('Wadi Rum Reserve');
+
+        $this->travel(10)->minutes();
+        $this->post(route('applications.update', $application), $payload)->assertSessionHasNoErrors();
+        $this->assertSame($annex['amman_governor']['signed_at'], data_get($application->fresh()->metadata, 'annex.amman_governor.signed_at'));
+        $metadata = $application->metadata;
+        unset($metadata['annex']['amman_governor']);
+        $application->update(['metadata' => $metadata]);
+        $this->postJson(route('applications.submit', $application))
+            ->assertUnprocessable()->assertJsonValidationErrors('amman_governor');
+        $this->post(route('applications.update', $application), $payload)->assertSessionHasNoErrors();
+        $this->assertNotNull(data_get($application->fresh()->metadata, 'annex.amman_governor'));
+        unset($payload['filming_locations'][1]);
+        $this->post(route('applications.update', $application), $payload)->assertSessionHasNoErrors();
+        $this->assertNull(data_get($application->fresh()->metadata, 'annex.amman_governor'));
+        $this->post(route('applications.submit', $application))->assertSessionHasNoErrors();
+    }
+
+    public function test_only_public_security_gets_the_special_letter_and_the_governor_form_stays_private(): void
+    {
+        $this->refreshApplicationWithLocale('ar');
+        $this->seed(AccessControlSeeder::class);
+        [$user] = $this->createApplicantContext(['name' => 'منتج تجريبي']);
+        [$authority] = $this->createAuthorityContext();
+        $admin = User::where('email', 'superadmin@rfc.local')->firstOrFail();
+        $payload = $this->applicationPayload(['amman_governor' => AmmanGovernor::FORM]);
+        $payload['filming_locations'][0] = ['governorate' => 'amman'] + AmmanGovernor::HOURS + $payload['filming_locations'][0];
+        $this->actingAs($user)->post(route('applications.store'), $payload)->assertSessionHasNoErrors();
+        $application = Application::firstOrFail();
+        $this->post(route('applications.submit', $application))->assertSessionHasNoErrors();
+        $this->routeApplicationToAuthorities($admin, $application);
+        $this->get(route('admin.applications.forms.print', $application).'?form=amman_governor')
+            ->assertOk()->assertSeeText('0123456789');
+        $letter = $application->officialLetters()->whereHas('targetEntity', fn ($query) => $query
+            ->where('code', 'public-security-directorate'))->firstOrFail();
+        $this->assertSame('مديرية الإعلام والشرطة المجتمعية', $letter->recipient_name);
+        $this->assertSame('تسهيل مهام التصوير لمشروع «Desert Dreams»', $letter->subject);
+        foreach (['منتج تجريبي', 'Director Name', '02/05/2026', '10/05/2026', 'محافظة عمان', '0791111111', 'مدير قسم خدمات الإنتاج', 'بشار أبو نوار'] as $text) {
+            $this->assertStringContainsString($text, $letter->body);
+        }
+        $this->assertStringNotContainsString('مشروع تخرج', $letter->body);
+        $this->assertSame(1, $application->officialLetters()->where('body', 'like', '%بشار أبو نوار%')->count());
+        $print = $this->get(route('admin.applications.official-letters.print', [$application, $letter]))->assertOk();
+        $this->assertSame(1, substr_count($print->getContent(), 'مديرية الأمن العام'));
+        $this->assertSame(1, substr_count($print->getContent(), 'وتفضلوا بقبول فائق الاحترام'));
+        $edited = str_replace(['مدير قسم خدمات الإنتاج', 'بشار أبو نوار'], ['المدير بالوكالة', 'اسم تجريبي'], $letter->body);
+        $this->put(route('admin.applications.official-letters.update', [$application, $letter]), [
+            ...$letter->only('recipient_prefix', 'recipient_name', 'subject', 'attachments'),
+            'letter_date' => $letter->letter_date->toDateString(),
+            'body' => $edited,
+        ])->assertSessionHasNoErrors();
+        $this->get(route('admin.applications.show', $application))->assertOk()
+            ->assertSeeText('تعبئة كتاب الأمن العام من بيانات الطلب')->assertSeeText('المدير بالوكالة')->assertSeeText('اسم تجريبي');
+        $this->assertSame($edited, $letter->fresh()->body);
+        $this->actingAs($authority)->get(route('authority.applications.forms.print', $application).'?form=amman_governor')
+            ->assertOk()->assertDontSee('0123456789');
+        $this->get(route('authority.applications.show', $application))->assertOk()->assertDontSee('0123456789');
+    }
+
+    public function test_student_public_security_letter_uses_the_actual_university_and_distinct_governorates(): void
+    {
+        $this->refreshApplicationWithLocale('en');
+        $this->seed(AccessControlSeeder::class);
+        $application = new Application([
+            'project_name' => 'مشروع تجريبي',
+            'metadata' => [
+                'producer' => ['producer_name' => 'اسم المنتج', 'contact_phone' => '061234567'],
+                'director' => ['director_name' => 'اسم المخرج'],
+                'annex' => ['filming_locations' => [['governorate' => 'amman'], ['governorate' => 'mafraq'], ['governorate' => 'amman']]],
+            ],
+        ]);
+        $application->setRelation('entity', new Entity([
+            'registration_type' => 'student', 'metadata' => ['university_name' => 'جامعة تجريبية', 'gender' => 'female'],
+        ]));
+        $body = PublicSecurityLetter::draft($application)['body'];
+        $this->assertStringContainsString('فريق تصوير طلابي من «جامعة تجريبية» برئاسة المنتجة', $body);
+        $this->assertStringContainsString('محافظات عمان والمفرق', $body);
+        $this->assertSame(1, substr_count($body, 'عمان'));
+        $this->assertStringContainsString('061234567', $body);
+    }
 
     public function test_application_create_page_uses_template_form_shell(): void
     {
@@ -1385,10 +1504,12 @@ class ApplicationWorkflowTest extends TestCase
         $response = $this
             ->actingAs($user)
             ->post(route('applications.store'), $this->applicationPayload([
+                'amman_governor' => AmmanGovernor::FORM,
                 'filming_locations' => [
                     [
                         'location_key' => 'amman_street',
                         'governorate' => 'amman',
+                        ...AmmanGovernor::HOURS,
                         'location_name' => 'Amman Street',
                         'address' => 'Central Amman',
                         'nature' => 'Public street',
@@ -1500,10 +1621,12 @@ class ApplicationWorkflowTest extends TestCase
         $response = $this
             ->actingAs($user)
             ->post(route('applications.store'), $this->applicationPayload([
+                'amman_governor' => AmmanGovernor::FORM,
                 'filming_locations' => [
                     [
                         'location_key' => 'first_location',
                         'governorate' => 'amman',
+                        ...AmmanGovernor::HOURS,
                         'location_name' => 'First Location',
                         'address' => 'Amman',
                         'nature' => 'Public site',
@@ -1650,8 +1773,10 @@ class ApplicationWorkflowTest extends TestCase
         $this
             ->actingAs($user)
             ->post(route('applications.store'), $this->applicationPayload([
+                'amman_governor' => AmmanGovernor::FORM,
                 'filming_locations' => [[
                     'governorate' => 'amman',
+                    ...AmmanGovernor::HOURS,
                     'location_name' => 'Historic Church',
                     'address' => 'Central Amman',
                     'nature' => 'Religious site',
@@ -2591,9 +2716,11 @@ class ApplicationWorkflowTest extends TestCase
                 ['name' => 'Jordanian Lead Test Actor', 'first_name' => 'Jordanian', 'second_name' => 'Lead', 'third_name' => 'Test', 'family_name' => 'Actor', 'role' => 'Actor', 'nationality' => 'jordanian', 'gender' => 'male', 'birth_date' => '1990-03-15', 'identity_number' => '1234567890', 'identity_verification_status' => $crewVerification['status'], 'identity_verification_source' => $crewVerification['source'], 'identity_verified_at' => $crewVerification['verified_at'], 'identity_verification_category' => 'jordanian', 'verification_token' => $crewVerification['proof'], 'passport_image' => UploadedFile::fake()->image('ignored-jordanian-passport.png', 800, 600)->size(200)],
                 ['name' => 'International Supporting Actor', 'role' => 'Supporting actor', 'nationality' => 'egyptian', 'gender' => 'female', 'birth_date' => '1992-07-21', 'identity_number' => 'P9876543', 'passport_image' => UploadedFile::fake()->image('international-actor-passport.png', 800, 600)->size(280)],
             ],
+            'amman_governor' => AmmanGovernor::FORM,
             'filming_locations' => [
                 [
                     'governorate' => 'amman',
+                    ...AmmanGovernor::HOURS,
                     'location_name' => 'Downtown Amman',
                     'address' => 'GPS pin 31.9,35.9',
                     'nature' => 'Open public street',
@@ -2904,6 +3031,7 @@ class ApplicationWorkflowTest extends TestCase
             'airport_people' => [
                 ['full_name' => 'Airport Access Lead', 'first_name' => 'Airport', 'second_name' => 'Access', 'third_name' => 'Test', 'family_name' => 'Lead', 'nationality' => 'jordanian', 'mother_name' => 'Mariam', 'identity_number' => '9876543210', 'profession' => 'Producer', 'address_phone' => 'Amman 0790000000', 'entry_reason' => 'Filming', 'target_area' => 'Departures hall'],
             ],
+            'amman_governor' => AmmanGovernor::FORM,
             'filming_locations' => [
                 [
                     'governorate' => 'maan',
@@ -2920,6 +3048,7 @@ class ApplicationWorkflowTest extends TestCase
                 ],
                 [
                     'governorate' => 'amman',
+                    ...AmmanGovernor::HOURS,
                     'location_name' => 'Training zone',
                     'address' => 'Training zone',
                     'nature' => 'Controlled training area',
@@ -2947,6 +3076,9 @@ class ApplicationWorkflowTest extends TestCase
 
         $this->assertSame($application->getKey(), $submission->application_id);
         $this->assertSame(ApplicationAnnexSubmission::STATUS_SUBMITTED, $submission->status);
+        $this->assertNull(data_get($application->metadata, 'annex.amman_governor'));
+        $this->assertSame($applicant->getKey(), data_get($submission->payload, 'amman_governor.signed_by'));
+        $this->assertSame('08:00', data_get($submission->payload, 'filming_locations.1.amman_start'));
         $this->assertSame($updatedWorkContentSummary, data_get($submission->payload, 'work_content_summary.synopsis'));
         $this->assertTrue(data_get($submission->payload, 'work_content_summary.confirmed'));
         $this->assertSame('New Annex Test Actor', data_get($submission->payload, 'cast_crew.0.name'));
@@ -2989,6 +3121,7 @@ class ApplicationWorkflowTest extends TestCase
             ->assertSee('href="#profile-Annex"', false)
             ->assertSeeText('Attached Annexes:')
             ->assertSeeText('Annex awaiting RFC review')
+            ->assertSeeText('Example shoot')
             ->assertSeeText('تصوير تصوير تصوير')
             ->assertSeeText('New Annex Test Actor')
             ->assertSeeText('Patrol support');
@@ -3001,6 +3134,7 @@ class ApplicationWorkflowTest extends TestCase
         $submission->refresh();
 
         $this->assertSame(ApplicationAnnexSubmission::STATUS_APPROVED, $submission->status);
+        $this->assertSame('Example shoot', data_get($application->metadata, 'annex.amman_governor.subject'));
         $this->assertSame($updatedWorkContentSummary, data_get($application->metadata, 'annex.work_content_summary.synopsis'));
         $this->assertTrue(data_get($application->metadata, 'annex.work_content_summary.confirmed'));
         $this->assertSame('New Annex Test Actor', data_get($application->metadata, 'annex.cast_crew.0.name'));

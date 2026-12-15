@@ -650,6 +650,8 @@
     </div>
 </div>
 
+@include('applications.partials.amman-governor-form')
+
 <div class="offcanvas offcanvas-end application-annex-offcanvas" tabindex="-1" id="RFCGuidelines">
     <div class="offcanvas-header">
         <h2 class="episode-playlist-title wp-heading-inline mb-0"><span class="position-relative">{{ __('app.applications.safety_guidelines_full_title') }}</span></h2>
@@ -759,6 +761,7 @@
                                 <tr>
                                     <th>#</th>
                                     <th>{{ __('app.applications.annex_fields.shipping_company_name') }}</th>
+                                    <th>{{ __('app.applications.annex_fields.classification') }}</th>
                                     <th>{{ __('app.applications.annex_fields.invoice_number') }}</th>
                                     <th>{{ __('app.applications.annex_fields.bill_of_lading_number') }}</th>
                                     <th>{{ __('app.applications.annex_fields.arrival_date') }}</th>
@@ -776,6 +779,14 @@
                                     <tr>
                                         <td class="row-number">{{ $loop->iteration }}</td>
                                         <td><input type="hidden" name="imported_equipment[{{ $rowKey }}][transport_group]" value="shipping"><input type="text" class="form-control" name="imported_equipment[{{ $rowKey }}][shipping_company_name]" value="{{ $row['shipping_company_name'] ?? '' }}"></td>
+                                        <td>
+                                            <select class="form-select" name="imported_equipment[{{ $rowKey }}][classification]">
+                                                <option value="">{{ __('app.admin.select_placeholder') }}</option>
+                                                @foreach ($equipmentClassificationOptions as $option)
+                                                    <option value="{{ $option->code }}" @selected(($row['classification'] ?? '') === $option->code)>{{ $option->displayName() }}</option>
+                                                @endforeach
+                                            </select>
+                                        </td>
                                         <td><input type="text" class="form-control" name="imported_equipment[{{ $rowKey }}][invoice_number]" value="{{ $row['invoice_number'] ?? '' }}"></td>
                                         <td><input type="text" class="form-control" name="imported_equipment[{{ $rowKey }}][bill_of_lading_number]" value="{{ $row['bill_of_lading_number'] ?? '' }}"></td>
                                         <td><input type="date" class="form-control" name="imported_equipment[{{ $rowKey }}][arrival_date]" value="{{ $row['arrival_date'] ?? '' }}"></td>
@@ -828,6 +839,15 @@
                     <strong class="fw-bold" data-traveler-customs-project-name>{{ $travelerCustomsProjectName }}</strong>
                     <span>{{ __('app.applications.traveler_customs_instruction_after_project') }}</span>
                 </p>
+                <label class="form-label d-block mt-3">
+                    {{ __('rfc_routing.foreign') }}
+                    <select class="form-select mt-2" name="foreign_crew_luggage">
+                        <option value="">{{ __('app.admin.select_placeholder') }}</option>
+                        @foreach (['yes', 'no'] as $answer)
+                            <option value="{{ $answer }}" @selected(old('foreign_crew_luggage', data_get($annex ?? [], 'foreign_crew_luggage')) === $answer)>{{ __('rfc_routing.'.$answer) }}</option>
+                        @endforeach
+                    </select>
+                </label>
                 <h2 class="episode-playlist-title wp-heading-inline py-4 fontSize20"><span class="position-relative">{{ __('app.applications.travelers_list_title') }}</span></h2>
                 <div class="d-flex justify-content-end py-3">
                     <button type="button" class="btn btn-success" onclick="addApplicationAnnexRow('equipmentTravelersTable', 'equipment_travelers')"><i class="fa-solid fa-plus me-2"></i>{{ __('app.add') }}</button>

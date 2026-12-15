@@ -7,6 +7,7 @@ use App\Models\ScoutingRequest;
 use App\Models\ScoutingRequestCorrespondence;
 use App\Models\User;
 use App\Notifications\InboxMessageNotification;
+use App\Services\ApprovalRoutingService;
 use App\Support\AdminApplicantResponseState;
 use App\Support\AdminWorkflowState;
 use App\Support\CsvExport;
@@ -96,6 +97,7 @@ class ScoutingRequestManagementController extends Controller
 
         return view('admin.scouting.show', [
             'requestRecord' => $record,
+            'suggestedAuthorities' => app(ApprovalRoutingService::class)->scoutingRoutes($record),
             'statusHistory' => $record->statusHistory,
             'correspondences' => $record->correspondences,
             'applicantResponse' => AdminApplicantResponseState::scouting($record),
@@ -106,7 +108,16 @@ class ScoutingRequestManagementController extends Controller
     {
         $record = $this->findRequest($scoutingRequest);
 
+        $targetIds = app(ApprovalRoutingService::class)->scoutingRoutes($record)->pluck('entity.id');
         $validated = $request->validate([
+            'authority_references' => ['bail', 'sometimes', 'array', 'max:'.$targetIds->count(),
+                static function (string $attribute, array $references, $fail) use ($targetIds): void {
+                    if (array_diff(array_keys($references), $targetIds->all())) {
+                        $fail(__('rfc_routing.scout_changed'));
+                    }
+                },
+            ],
+            'authority_references.*' => ['nullable', 'string', 'max:100'],
             'decision' => ['required', Rule::in(['under_review', 'needs_clarification', 'approved', 'rejected'])],
             'note' => ['nullable', 'string', 'max:2000', Rule::requiredIf(in_array($request->input('decision'), ['needs_clarification', 'rejected'], true))],
         ]);
@@ -119,12 +130,14 @@ class ScoutingRequestManagementController extends Controller
                 'approved' => 'approved',
                 'rejected' => 'rejected',
             },
-            'review_note' => $validated['note'] ?: null,
+            'review_note' => $validated['note'] ?? null,
             'reviewed_at' => now(),
             'reviewed_by_user_id' => $request->user()?->getKey(),
         ])->save();
 
-        $this->appendHistory($record, $validated['decision'], $validated['note'] ?: null, $request->user()?->getKey());
+        $references = array_filter($validated['authority_references'] ?? [], 'filled');
+        $this->appendHistory($record, $validated['decision'], $validated['note'] ?? null, $request->user()?->getKey(),
+            $references ? ['authority_references' => $references] : null);
 
         NotificationRecipients::except(NotificationRecipients::scoutingApplicants($record), $request->user()?->getKey())
             ->each(fn (User $recipient) => $recipient->notify(new InboxMessageNotification(
@@ -280,12 +293,13 @@ class ScoutingRequestManagementController extends Controller
             ->findOrFail($correspondence);
     }
 
-    private function appendHistory(ScoutingRequest $record, string $status, ?string $note, ?int $userId): void
+    private function appendHistory(ScoutingRequest $record, string $status, ?string $note, ?int $userId, ?array $metadata = null): void
     {
         $record->statusHistory()->create([
             'user_id' => $userId,
             'status' => $status,
             'note' => $note,
+            'metadata' => $metadata,
             'happened_at' => now(),
         ]);
     }
