@@ -53,18 +53,7 @@
             font-weight: 600;
         }
 
-        .admin-entities-index-layout table thead th,
-        .admin-entities-index-layout table tbody td {
-            white-space: nowrap;
-            vertical-align: middle;
-        }
-
-        .admin-entities-index-layout .admin-entities-table-scroll {
-            max-width: 100%;
-            overflow-x: auto;
-            overflow-y: hidden;
-        }
-
+        .admin-entities-index-layout .admin-entities-table-scroll,
         .admin-entities-index-layout .admin-entities-directory-table-scroll,
         .admin-entities-index-layout .admin-entities-internal-table-scroll {
             max-width: 100%;
@@ -84,7 +73,7 @@
         }
 
         .admin-entities-index-layout .admin-entities-directory-table {
-            min-width: 1040px;
+            min-width: 55rem;
         }
 
         .admin-entities-index-layout .admin-entities-internal-table {
@@ -98,8 +87,29 @@
         .admin-entities-index-layout .admin-entities-internal-table thead th,
         .admin-entities-index-layout .admin-entities-internal-table tbody td {
             white-space: normal;
-            vertical-align: top;
-            word-break: break-word;
+            vertical-align: middle;
+            overflow-wrap: anywhere;
+            text-transform: none;
+        }
+
+        .admin-entities-index-layout .entity-directory-action {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            min-width: 2.25rem;
+            min-height: 2.25rem;
+            white-space: nowrap;
+            overflow-wrap: normal;
+        }
+
+        .admin-entities-index-layout .entity-directory-action:not(.btn-icon) {
+            padding: .375rem .75rem;
+            line-height: 1.5;
+        }
+
+        .admin-entities-index-layout .admin-entities-directory-table bdi {
+            font-size: .8125rem;
+            font-weight: 400;
         }
     </style>
 @endpush
@@ -204,7 +214,7 @@
                                             </td>
                                             <td>
                                                 {{ $owner?->displayName() ?? __('app.dashboard.not_available') }}<br>
-                                                <span class="text-muted">{{ $owner?->email ?: __('app.dashboard.not_available') }}</span>
+                                                <bdi class="text-muted" dir="ltr">{{ $owner?->email ?: __('app.dashboard.not_available') }}</bdi>
                                             </td>
                                             <td>
                                                 <span class="badge bg-{{ $entityStatusClass($reviewEntity->status) }}">{{ $reviewEntity->localizedStatus() }}</span><br>
@@ -248,7 +258,7 @@
             </ul>
             <div class="tab-content" id="pills-tabContent-1">
                 @foreach ($typedEntities as $type => $rows)
-                    <div class="tab-pane fade {{ $loop->first ? 'show active' : '' }} border p-5" id="{{ $type }}" role="tabpanel">
+                    <div class="tab-pane fade {{ $loop->first ? 'show active' : '' }} border p-2 p-md-4 p-xl-5" id="{{ $type }}" role="tabpanel">
                         <div class="row">
                             <div class="col-sm-12">
                                 <div class="streamit-wraper-table">
@@ -256,11 +266,11 @@
                                         <table id="entities-table-{{ $type }}" class="data-tables table custom-table data-table-one custom-table-height admin-entities-directory-table" role="grid" data-toggle="data-table">
                                             <colgroup>
                                                 <col style="width: 72px">
-                                                <col style="width: 180px">
-                                                <col style="width: 260px">
-                                                <col style="width: 260px">
-                                                <col style="width: 150px">
-                                                <col style="width: 120px">
+                                                <col style="width: 9.5rem">
+                                                <col>
+                                                <col>
+                                                <col style="width: 9rem">
+                                                <col style="width: 12.5rem">
                                             </colgroup>
                                             <thead>
                                                 <tr class="ligth">
@@ -268,8 +278,8 @@
                                                     <th>{{ __('app.auth.registration_number') }}</th>
                                                     <th>{{ __('app.admin.entities.name') }}</th>
                                                     <th>{{ __('app.admin.entities.owner') }}</th>
-                                                    <th>{{ __('app.admin.entities.status') }}</th>
-                                                    <th>{{ __('app.admin.entities.actions') }}</th>
+                                                    <th class="text-center">{{ __('app.admin.entities.status') }}</th>
+                                                    <th class="text-center">{{ __('app.admin.entities.actions') }}</th>
                                                 </tr>
                                             </thead>
                                             <tbody>
@@ -284,26 +294,24 @@
                                                         </td>
                                                         <td>
                                                             {{ $owner?->displayName() ?? __('app.dashboard.not_available') }}<br>
-                                                            <span class="text-muted">{{ $owner?->email ?: __('app.dashboard.not_available') }}</span>
+                                                            <bdi class="text-muted" dir="ltr">{{ $owner?->email ?: __('app.dashboard.not_available') }}</bdi>
                                                         </td>
-                                                        <td>
+                                                        <td class="text-center">
                                                             <span class="badge bg-{{ $entityStatusClass($entity->status) }}">{{ $entity->localizedStatus() }}</span>
                                                             @if ($entity->trashed())
                                                                 <br><span class="badge bg-danger mt-2">{{ __('app.admin.entities.deleted_label') }}</span>
                                                             @endif
                                                         </td>
-                                                        <td>
-                                                            <div class="flex align-items-center list-user-action">
-                                                                @if (($entity->isRegistrationReviewable() || $entity->canUpdateCompletionNote()) && auth()->user()->can('entities.manage'))
-                                                                    <a class="btn btn-sm btn-outline-primary" href="{{ route('admin.entities.show', $entity) }}#registration-review">
-                                                                        {{ __('app.admin.entities.'.($entity->isRegistrationReviewable() ? 'review_title' : 'completion_edit')) }}
-                                                                    </a>
-                                                                @else
-                                                                    <a class="btn btn-sm btn-icon btn-info-subtle rounded" href="{{ route('admin.entities.show', $entity) }}" aria-label="{{ __('app.admin.producers.open_profile') }}">
-                                                                        <i class="ph ph-eye fs-6"></i>
-                                                                    </a>
-                                                                @endif
-                                                            </div>
+                                                        <td class="text-center">
+                                                            @if (($entity->isRegistrationReviewable() || $entity->canUpdateCompletionNote()) && auth()->user()->can('entities.manage'))
+                                                                <a class="btn btn-sm btn-outline-primary entity-directory-action" href="{{ route('admin.entities.show', $entity) }}#registration-review">
+                                                                    {{ __('app.admin.entities.'.($entity->isRegistrationReviewable() ? 'review_title' : 'completion_edit')) }}
+                                                                </a>
+                                                            @else
+                                                                <a class="btn btn-sm btn-icon btn-info-subtle rounded entity-directory-action" href="{{ route('admin.entities.show', $entity) }}" aria-label="{{ __('app.admin.producers.open_profile') }}" title="{{ __('app.admin.producers.open_profile') }}">
+                                                                    <i class="ph ph-eye fs-6" aria-hidden="true"></i>
+                                                                </a>
+                                                            @endif
                                                         </td>
                                                     </tr>
                                                 @empty
@@ -375,11 +383,11 @@
                                                         <td>{{ $entity->code ?: ($entity->registration_no ?: __('app.dashboard.not_available')) }}</td>
                                                         <td>
                                                             {{ $entity->displayName() }}<br>
-                                                            <span class="text-muted">{{ $entity->email ?: __('app.dashboard.not_available') }}</span>
+                                                            <bdi class="text-muted" dir="ltr">{{ $entity->email ?: __('app.dashboard.not_available') }}</bdi>
                                                         </td>
                                                         <td>
                                                             {{ $owner?->displayName() ?? __('app.dashboard.not_available') }}<br>
-                                                            <span class="text-muted">{{ $owner?->email ?: __('app.dashboard.not_available') }}</span>
+                                                            <bdi class="text-muted" dir="ltr">{{ $owner?->email ?: __('app.dashboard.not_available') }}</bdi>
                                                         </td>
                                                         <td>{{ $entity->users_count ?? $entity->users->count() }}</td>
                                                         <td>

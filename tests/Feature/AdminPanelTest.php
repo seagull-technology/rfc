@@ -1599,7 +1599,7 @@ class AdminPanelTest extends TestCase
         $admin = User::query()->where('email', 'superadmin@rfc.local')->firstOrFail();
         $group = Group::query()->where('code', 'organizations')->firstOrFail();
 
-        Entity::query()->create([
+        $match = Entity::query()->create([
             'group_id' => $group->getKey(),
             'name_en' => 'Filter Match Entity',
             'name_ar' => 'Filter Match Entity',
@@ -1627,7 +1627,7 @@ class AdminPanelTest extends TestCase
             ->assertSee('admin-entities-index-layout', false)
             ->assertSee('admin-entities-directory-table-scroll', false)
             ->assertSee('admin-entities-directory-table', false)
-            ->assertSee('<col style="width: 180px">', false)
+            ->assertSee('entity-directory-action" href="'.route('admin.entities.show', $match).'#registration-review"', false)
             ->assertSeeText('Filter Match Entity')
             ->assertDontSeeText('Other Entity');
     }
