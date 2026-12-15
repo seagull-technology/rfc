@@ -60,6 +60,12 @@
             margin-bottom: 1.5rem;
         }
 
+        .admin-entity-show-layout .applicant-picture-file {
+            flex: 1 1 16rem;
+            min-width: 0;
+            max-width: 26rem;
+        }
+
         .admin-entity-show-layout .entity-chart-card .card-body {
             min-height: 310px;
         }
@@ -143,7 +149,7 @@
     <div class="card entity-profile-card">
         <div class="card-body d-flex justify-content-between align-items-center flex-wrap gap-3">
             <div class="d-flex align-items-center gap-3">
-                <img src="{{ $entityLogoUrl }}" class="rounded-circle" width="70" alt="entity">
+                <img src="{{ $entityLogoUrl }}" class="rounded-circle object-fit-cover" width="70" height="70" alt="{{ $entity->displayName() }}">
                 <div>
                     <h4 class="mb-0">{{ $entity->displayName() }}</h4>
                     <small class="text-muted">{{ data_get($entity->metadata, 'description', __('app.admin.entities.show_intro', ['group' => $entity->group?->displayName() ?? __('app.dashboard.not_available')])) }}</small>
@@ -163,6 +169,9 @@
                 <div class="text-muted mt-1">{{ __('app.admin.entities.profile_member_since', ['year' => $memberSinceYear]) }}</div>
             </div>
         </div>
+        @if (\App\Support\EntityLogo::canManage(auth()->user(), $entity))
+            @include('admin.entities.profile-picture')
+        @endif
     </div>
 
     <div class="row g-3">

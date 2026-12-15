@@ -3171,6 +3171,18 @@ return [
             'registration_logo_name' => 'اسم الشعار المرفوع',
             'registration_logo_type' => 'نوع الشعار المرفوع',
             'registration_logo_preview' => 'معاينة شعار التسجيل',
+            'profile_picture' => 'الصورة الشخصية أو شعار الجهة',
+            'manage_picture' => 'إدارة صورة الملف الشخصي',
+            'shared_picture' => 'تظهر هذه الصورة لجميع مستخدمي هذا التسجيل.',
+            'add_picture' => 'إضافة صورة',
+            'replace_picture' => 'استبدال الصورة',
+            'remove_picture' => 'إزالة الصورة',
+            'remove_picture_prompt' => 'هل تريد إزالة الصورة وعرض الصورة الافتراضية؟',
+            'confirm_remove_picture' => 'تأكيد الإزالة',
+            'picture_updated' => 'تم تحديث صورة الملف الشخصي.',
+            'picture_removed' => 'تمت إزالة الصورة واستعادة الصورة الافتراضية.',
+            'picture_changed' => 'تغيّرت الصورة منذ فتح الصفحة. يرجى تحديث الصفحة والمحاولة مرة أخرى.',
+            'picture_save_failed' => 'تعذّر حفظ الصورة. لم يتم تغيير الصورة الحالية.',
             'registration_logo_missing' => 'تعذر العثور على شعار التسجيل.',
             'reviewed_at' => 'تاريخ المراجعة',
             'reviewed_by' => 'تمت المراجعة بواسطة',
@@ -3599,6 +3611,7 @@ return [
         'entities' => [
             'view' => 'عرض الجهات',
             'manage' => 'إدارة الجهات',
+            'manage-logo' => 'إدارة صور الملفات الشخصية لمقدمي الطلبات',
         ],
         'company' => [
             'users' => [

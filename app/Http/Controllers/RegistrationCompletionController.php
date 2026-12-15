@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Entity;
 use App\Models\User;
+use App\Support\EntityLogo;
 use App\Support\PhoneNumber;
 use App\Support\ProfileChangeRequests;
 use App\Support\UploadedFileStorage;
@@ -92,8 +93,8 @@ class RegistrationCompletionController extends Controller
             'address' => ['required', 'string', 'max:255'],
             'description' => ['nullable', 'string', 'max:5000'],
             'registration_document' => ['nullable', 'file', 'mimes:pdf,jpg,jpeg,png', 'max:10240'],
-            'logo' => $this->logoValidationRules(),
-        ], $this->logoValidationMessages());
+            'logo' => ['nullable', ...EntityLogo::validationRules()],
+        ], EntityLogo::validationMessages());
 
         $validated['phone'] = PhoneNumber::normalize($validated['phone']);
         $document = $validated['registration_document'] ?? null;
@@ -215,26 +216,5 @@ class RegistrationCompletionController extends Controller
     private function storeRegistrationLogo(UploadedFile $logo, string $registrationType): string
     {
         return UploadedFileStorage::store($logo, 'registration-logos/'.$registrationType);
-    }
-
-    /**
-     * @return array<int, string>
-     */
-    private function logoValidationRules(): array
-    {
-        return ['nullable', 'file', 'image', 'mimes:png', 'mimetypes:image/png', 'max:2048'];
-    }
-
-    /**
-     * @return array<string, string>
-     */
-    private function logoValidationMessages(): array
-    {
-        return [
-            'logo.image' => __('app.auth.logo_png_only'),
-            'logo.mimes' => __('app.auth.logo_png_only'),
-            'logo.mimetypes' => __('app.auth.logo_png_only'),
-            'logo.max' => __('app.auth.logo_max_size'),
-        ];
     }
 }

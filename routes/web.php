@@ -43,8 +43,8 @@ use App\Http\Controllers\NotificationRedirectController;
 use App\Http\Controllers\PermitVerificationController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\RegistrationCompletionController;
-use App\Http\Controllers\ScoutingRequestController;
 use App\Http\Controllers\RfcStaffController;
+use App\Http\Controllers\ScoutingRequestController;
 use App\Http\Controllers\StaffProfileController;
 use App\Http\Middleware\RestrictRfcSupport;
 use Illuminate\Support\Facades\Route;
@@ -534,6 +534,9 @@ Route::group([
                 Route::get('/entities/{entity}/registration-logo', [EntityManagementController::class, 'registrationLogo'])
                     ->middleware('permission:entities.view')
                     ->name('entities.registration-logo');
+                Route::post('/entities/{entity}/registration-logo', [EntityManagementController::class, 'updateRegistrationLogo'])
+                    ->middleware(['permission:entities.view', 'permission:entities.manage-logo', 'throttle:content-submission'])
+                    ->name('entities.registration-logo.update');
                 Route::post('/entities/{entity}/review', [EntityManagementController::class, 'review'])
                     ->middleware('permission:entities.manage')
                     ->name('entities.review');

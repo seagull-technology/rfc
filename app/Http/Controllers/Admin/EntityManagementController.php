@@ -18,11 +18,14 @@ use App\Notifications\RegistrationCompletionRequestedNotification;
 use App\Services\AuthorityApprovalNotificationService;
 use App\Services\RoleAssignmentService;
 use App\Support\ApplicationWorkflowRegistry;
+use App\Support\EntityLogo;
 use App\Support\ProfileChangeRequests;
+use App\Support\UploadedFileStorage;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -478,6 +481,70 @@ class EntityManagementController extends Controller
             data_get($entity->metadata, 'logo_name', basename($path)),
             ['Content-Type' => data_get($entity->metadata, 'logo_mime', 'image/png')],
         );
+    }
+
+    public function updateRegistrationLogo(Request $request, string $entity): RedirectResponse
+    {
+        $validated = $request->validate([
+            'picture_action' => ['required', Rule::in(['replace', 'remove'])],
+            'logo_version' => ['required', 'string', 'size:12'],
+            'logo' => ['required_if:picture_action,replace', 'prohibited_if:picture_action,remove', ...EntityLogo::validationRules()],
+        ], EntityLogo::validationMessages());
+
+        $remove = $validated['picture_action'] === 'remove';
+        $newPath = null;
+
+        try {
+            $record = DB::transaction(function () use ($request, $entity, $validated, $remove, &$newPath): Entity {
+                $record = Entity::query()->lockForUpdate()->findOrFail($entity);
+                abort_unless(EntityLogo::canManage($request->user(), $record), 403);
+
+                $metadata = $record->metadata ?? [];
+                $oldPath = $metadata['logo_path'] ?? null;
+                if ($validated['logo_version'] !== EntityLogo::version($record) || ($remove && blank($oldPath))) {
+                    throw ValidationException::withMessages(['logo' => __('app.admin.entities.picture_changed')]);
+                }
+
+                if ($remove) {
+                    unset($metadata['logo_path'], $metadata['logo_name'], $metadata['logo_mime'], $metadata['logo_size']);
+                } else {
+                    $logo = $validated['logo'];
+                    $newPath = rescue(fn () => UploadedFileStorage::store($logo, 'registration-logos/'.$record->registration_type));
+                    if (! $newPath) {
+                        throw ValidationException::withMessages(['logo' => __('app.admin.entities.picture_save_failed')]);
+                    }
+
+                    $metadata['logo_path'] = $newPath;
+                    $metadata['logo_name'] = $logo->getClientOriginalName();
+                    $metadata['logo_mime'] = $logo->getMimeType();
+                    $metadata['logo_size'] = $logo->getSize();
+                }
+
+                $record->metadata = $metadata;
+                if (! $record->save()) {
+                    throw ValidationException::withMessages(['logo' => __('app.admin.entities.picture_save_failed')]);
+                }
+
+                DB::afterCommit(fn () => rescue(fn () => EntityLogo::discardIfUnused($oldPath, $record->registration_type)));
+
+                return $record;
+            });
+        } catch (\Throwable $exception) {
+            if ($newPath) {
+                rescue(fn () => Storage::disk('local')->delete($newPath));
+            }
+
+            throw $exception;
+        }
+
+        Log::info('Applicant profile picture updated', [
+            'actor_id' => $request->user()->getKey(),
+            'entity_id' => $record->getKey(),
+            'action' => $validated['picture_action'],
+        ]);
+
+        return redirect()->route('admin.entities.show', $record)
+            ->with('status', $remove ? __('app.admin.entities.picture_removed') : __('app.admin.entities.picture_updated'));
     }
 
     public function review(Request $request, string $entity): RedirectResponse

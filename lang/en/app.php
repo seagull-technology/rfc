@@ -3162,6 +3162,18 @@ return [
             'registration_logo_name' => 'Submitted logo name',
             'registration_logo_type' => 'Submitted logo type',
             'registration_logo_preview' => 'Registration logo preview',
+            'profile_picture' => 'Profile picture or organization logo',
+            'manage_picture' => 'Manage profile picture',
+            'shared_picture' => 'All users linked to this registration see the same picture.',
+            'add_picture' => 'Add picture',
+            'replace_picture' => 'Replace picture',
+            'remove_picture' => 'Remove picture',
+            'remove_picture_prompt' => 'Remove this picture and show the default image?',
+            'confirm_remove_picture' => 'Confirm removal',
+            'picture_updated' => 'Profile picture updated.',
+            'picture_removed' => 'Picture removed. The default image is now displayed.',
+            'picture_changed' => 'The picture has changed since you opened this page. Refresh and try again.',
+            'picture_save_failed' => 'The picture could not be saved. The current picture is unchanged.',
             'registration_logo_missing' => 'The registration logo could not be found.',
             'reviewed_at' => 'Reviewed at',
             'reviewed_by' => 'Reviewed by',
@@ -3590,6 +3602,7 @@ return [
         'entities' => [
             'view' => 'View entities',
             'manage' => 'Manage entities',
+            'manage-logo' => 'Manage applicant profile pictures',
         ],
         'company' => [
             'users' => [

@@ -10,6 +10,7 @@ use App\Notifications\RegistrationSubmittedNotification;
 use App\Services\CompanyRegistrationLookupService;
 use App\Services\RoleAssignmentService;
 use App\Services\StudentRegistrationLookupService;
+use App\Support\EntityLogo;
 use App\Support\NotificationRecipients;
 use App\Support\PasswordPolicy;
 use App\Support\PhoneNumber;
@@ -117,13 +118,13 @@ class RegisterController extends Controller
             'birth_date' => ['required', 'date_format:Y-m-d', 'before:today'],
             'phone' => ['required', 'regex:/^\d{10}$/'],
             'address' => ['required', 'string', 'max:255'],
-            'logo' => $this->logoValidationRules(),
+            'logo' => ['nullable', ...EntityLogo::validationRules()],
             'student_lookup_verified' => ['accepted'],
             'password' => array_merge(['required', 'confirmed'], $this->passwordRules()),
         ], array_merge([
             'national_id.regex' => __('app.auth.national_id_digits'),
             'phone.regex' => __('app.auth.phone_digits'),
-        ], $this->logoValidationMessages()));
+        ], EntityLogo::validationMessages()));
 
         $lookupState = $request->session()->get(StudentRegistrationLookupService::SESSION_KEY);
 
@@ -226,13 +227,13 @@ class RegisterController extends Controller
             'address' => ['required', 'string', 'max:255'],
             'description' => ['nullable', 'string', 'max:5000'],
             'registration_document' => ['required', 'file', 'mimes:pdf,jpg,jpeg,png', 'max:10240'],
-            'logo' => $this->logoValidationRules(),
+            'logo' => ['nullable', ...EntityLogo::validationRules()],
             'company_lookup_verified' => ['accepted'],
             'password' => array_merge(['required', 'confirmed'], $this->passwordRules()),
         ], array_merge([
             'registration_number.regex' => __('app.auth.organization_national_id_digits'),
             'phone.regex' => __('app.auth.phone_digits'),
-        ], $this->logoValidationMessages()));
+        ], EntityLogo::validationMessages()));
 
         $lookupState = $request->session()->get(CompanyRegistrationLookupService::SESSION_KEY);
 
@@ -339,11 +340,11 @@ class RegisterController extends Controller
             'address' => ['required', 'string', 'max:255'],
             'description' => ['nullable', 'string', 'max:5000'],
             'registration_document' => ['required', 'file', 'mimes:pdf,jpg,jpeg,png', 'max:10240'],
-            'logo' => $this->logoValidationRules(),
+            'logo' => ['nullable', ...EntityLogo::validationRules()],
             'password' => array_merge(['required', 'confirmed'], $this->passwordRules()),
         ], array_merge([
             'phone.regex' => __('app.auth.phone_digits'),
-        ], $this->logoValidationMessages()));
+        ], EntityLogo::validationMessages()));
 
         return app(Timebox::class)->call(function () use ($request, $data, $roleAssignmentService, $registrationType): RedirectResponse {
             $data['phone'] = PhoneNumber::normalize($data['phone']);
@@ -508,27 +509,6 @@ class RegisterController extends Controller
         }
 
         $this->registrationFiles = [];
-    }
-
-    /**
-     * @return array<int, string>
-     */
-    private function logoValidationRules(): array
-    {
-        return ['nullable', 'file', 'image', 'mimes:png', 'mimetypes:image/png', 'max:2048'];
-    }
-
-    /**
-     * @return array<string, string>
-     */
-    private function logoValidationMessages(): array
-    {
-        return [
-            'logo.image' => __('app.auth.logo_png_only'),
-            'logo.mimes' => __('app.auth.logo_png_only'),
-            'logo.mimetypes' => __('app.auth.logo_png_only'),
-            'logo.max' => __('app.auth.logo_max_size'),
-        ];
     }
 
     /**

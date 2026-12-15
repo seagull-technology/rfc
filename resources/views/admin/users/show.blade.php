@@ -157,6 +157,11 @@
                 <div>
                     <h4 class="mb-0">{{ $user->displayName() }}</h4>
                     <small class="text-muted">{{ $primaryEntity?->displayName() ?? __('app.admin.users.show_intro', ['email' => $user->email]) }}</small>
+                    @if (! $user->trashed() && \App\Support\EntityLogo::canManage(auth()->user(), $primaryEntity))
+                        <div class="mt-2">
+                            <a class="btn btn-sm btn-outline-primary" href="{{ route('admin.entities.show', $primaryEntity) }}#registration-picture">{{ __('app.admin.entities.manage_picture') }}</a>
+                        </div>
+                    @endif
                 </div>
             </div>
 

@@ -295,8 +295,8 @@ class ProfileController extends Controller
             'address' => ['nullable', 'string', 'max:255'],
             'website_url' => ['nullable', new SafeExternalUrl(config('security.external_urls.business_website_hosts', []), true), 'max:255'],
             'description' => ['nullable', 'string', 'max:5000'],
-            'logo' => $this->logoValidationRules(),
-        ], $this->logoValidationMessages());
+            'logo' => ['nullable', ...EntityLogo::validationRules()],
+        ], EntityLogo::validationMessages());
 
         $logo = $validated['logo'] ?? null;
 
@@ -469,27 +469,6 @@ class ProfileController extends Controller
                     requestKey: $changeRequest['id'],
                 ));
             });
-    }
-
-    /**
-     * @return array<int, string>
-     */
-    private function logoValidationRules(): array
-    {
-        return ['nullable', 'file', 'image', 'mimes:png', 'mimetypes:image/png', 'max:2048'];
-    }
-
-    /**
-     * @return array<string, string>
-     */
-    private function logoValidationMessages(): array
-    {
-        return [
-            'logo.image' => __('app.auth.logo_png_only'),
-            'logo.mimes' => __('app.auth.logo_png_only'),
-            'logo.mimetypes' => __('app.auth.logo_png_only'),
-            'logo.max' => __('app.auth.logo_max_size'),
-        ];
     }
 
     /**
